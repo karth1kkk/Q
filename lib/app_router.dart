@@ -6,6 +6,7 @@ import 'core/role_cache.dart';
 import 'core/session.dart';
 import 'features/auth/login_page.dart';
 import 'features/auth/role_select_page.dart';
+import 'features/diner/activity_page.dart';
 import 'features/diner/booking_page.dart';
 import 'features/diner/browse_page.dart';
 import 'features/diner/diner_shell.dart';
@@ -58,6 +59,7 @@ final appRouter = GoRouter(
       builder: (context, state, child) => DinerShell(child: child),
       routes: [
         GoRoute(path: '/diner/browse', builder: (_, _) => const DinerBrowsePage()),
+        GoRoute(path: '/diner/activity', builder: (_, _) => const DinerActivityPage()),
         GoRoute(path: '/diner/profile', builder: (_, _) => const DinerProfilePage()),
       ],
     ),
@@ -87,13 +89,14 @@ final appRouter = GoRouter(
       routes: [
         GoRoute(path: '/runner/jobs', builder: (_, _) => const RunnerJobsPage()),
         GoRoute(path: '/runner/profile', builder: (_, _) => const RunnerProfilePage()),
-        GoRoute(
-          path: '/runner/active/:jobId',
-          builder: (context, state) => RunnerActiveJobPage(
-            jobId: state.pathParameters['jobId']!,
-          ),
-        ),
       ],
+    ),
+    GoRoute(
+      path: '/runner/active/:jobId',
+      parentNavigatorKey: _rootNavigatorKey,
+      builder: (context, state) => RunnerActiveJobPage(
+        jobId: state.pathParameters['jobId']!,
+      ),
     ),
   ],
 );

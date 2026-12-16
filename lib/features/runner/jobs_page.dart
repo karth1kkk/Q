@@ -3,7 +3,8 @@ import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../core/location_service.dart';
-import '../../core/role_cache.dart';
+import '../../core/theme.dart';
+import '../../core/ui.dart';
 
 class RunnerJobsPage extends StatefulWidget {
   const RunnerJobsPage({super.key});
@@ -40,12 +41,12 @@ class _RunnerJobsPageState extends State<RunnerJobsPage> {
     final uid = client.auth.currentUser!.id;
     final available = await client
         .from('jobs')
-        .select('*, bookings(restaurant_id, restaurants(name, lat, lng, address))')
+        .select('*, bookings(restaurant_id, party_size, restaurants(name, lat, lng, address))')
         .eq('status', 'available')
         .order('id');
     final active = await client
         .from('jobs')
-        .select('*, bookings(restaurant_id, restaurants(name, lat, lng, address))')
+        .select('*, bookings(restaurant_id, party_size, restaurants(name, lat, lng, address))')
         .eq('runner_id', uid)
         .neq('status', 'completed')
         .neq('status', 'cancelled')
@@ -91,85 +92,203 @@ class _RunnerJobsPageState extends State<RunnerJobsPage> {
     }
   }
 
-  Future<void> _signOut() async {
-    LocationService.stop();
-    RoleCache.clear();
-    await Supabase.instance.client.auth.signOut();
-  }
-
   String _restaurantName(Map<String, dynamic> job) {
     final booking = job['bookings'] as Map<String, dynamic>?;
     final restaurant = booking?['restaurants'] as Map<String, dynamic>?;
     return restaurant?['name'] as String? ?? 'Unknown';
   }
 
+  String _restaurantAddress(Map<String, dynamic> job) {
+    final booking = job['bookings'] as Map<String, dynamic>?;
+    final restaurant = booking?['restaurants'] as Map<String, dynamic>?;
+    return restaurant?['address'] as String? ?? '';
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Jobs'),
-        actions: [
-          IconButton(icon: const Icon(Icons.refresh), onPressed: _loadJobs),
-          IconButton(icon: const Icon(Icons.logout), onPressed: _signOut),
-        ],
-      ),
-      body: RefreshIndicator(
-        onRefresh: () async => _loadJobs(),
-        child: FutureBuilder<_RunnerJobsData>(
-          future: _jobsFuture,
-          builder: (context, snapshot) {
-            if (snapshot.connectionState == ConnectionState.waiting) {
-              return const Center(child: CircularProgressIndicator());
-            }
-            if (snapshot.hasError) {
-              return Center(child: Text('Error: ${snapshot.error}'));
-            }
-
-            final data = snapshot.data ?? const _RunnerJobsData(available: [], active: []);
-            return ListView(
-              padding: const EdgeInsets.all(16),
-              children: [
-                if (data.active.isNotEmpty) ...[
-                  const Text('Active job', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                  const SizedBox(height: 8),
-                  ...data.active.map((job) {
-                    return Card(
-                      child: ListTile(
-                        title: Text(_restaurantName(job)),
-                        subtitle: Text('Status: ${job['status']}'),
-                        trailing: const Icon(Icons.chevron_right),
-                        onTap: () => context.go('/runner/active/${job['id']}'),
+      backgroundColor: AppTheme.bgGray,
+      body: PhoneShell(
+        child: RefreshIndicator(
+          onRefresh: () async => _loadJobs(),
+          color: AppTheme.primaryGreen,
+          child: FutureBuilder<_RunnerJobsData>(
+            future: _jobsFuture,
+            builder: (context, snapshot) {
+              final waiting = snapshot.connectionState == ConnectionState.waiting;
+              return CustomScrollView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                slivers: [
+                  SliverToBoxAdapter(
+                    child: Container(
+                      padding: const EdgeInsets.fromLTRB(20, 56, 20, 24),
+                      decoration: const BoxDecoration(
+                        color: AppTheme.primaryGreen,
+                        borderRadius: BorderRadius.vertical(bottom: Radius.circular(24)),
                       ),
-                    );
-                  }),
-                  const SizedBox(height: 24),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              const Expanded(
+                                child: Text(
+                                  "You're online",
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 26,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                              ),
+                              IconButton(
+                                onPressed: _loadJobs,
+                                icon: const Icon(Icons.refresh, color: Colors.white),
+                              ),
+                            ],
+                          ),
+                          const Text(
+                            'Accept nearby table holds and earn a payout.',
+                            style: TextStyle(color: Colors.white),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  if (waiting)
+                    const SliverFillRemaining(child: Center(child: CircularProgressIndicator()))
+                  else if (snapshot.hasError)
+                    SliverFillRemaining(child: Center(child: Text('Error: ${snapshot.error}')))
+                  else
+                    SliverToBoxAdapter(
+                      child: _JobsBody(
+                        data: snapshot.data ?? const _RunnerJobsData(available: [], active: []),
+                        accepting: _accepting,
+                        restaurantName: _restaurantName,
+                        restaurantAddress: _restaurantAddress,
+                        onAccept: _acceptJob,
+                      ),
+                    ),
                 ],
-                const Text('Available jobs', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                const SizedBox(height: 8),
-                if (data.available.isEmpty)
-                  const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 32),
-                    child: Center(child: Text('No available jobs right now.')),
-                  )
-                else
-                  ...data.available.map((job) {
-                    final payout = (job['payout_amount'] as num?) ?? 10;
-                    return Card(
-                      child: ListTile(
-                        leading: const CircleAvatar(child: Icon(Icons.work_outline)),
-                        title: Text(_restaurantName(job)),
-                        subtitle: Text('Payout: RM${payout.toStringAsFixed(2)}'),
-                        trailing: FilledButton(
-                          onPressed: _accepting ? null : () => _acceptJob(job),
-                          child: const Text('Accept'),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _JobsBody extends StatelessWidget {
+  final _RunnerJobsData data;
+  final bool accepting;
+  final String Function(Map<String, dynamic>) restaurantName;
+  final String Function(Map<String, dynamic>) restaurantAddress;
+  final Future<void> Function(Map<String, dynamic>) onAccept;
+
+  const _JobsBody({
+    required this.data,
+    required this.accepting,
+    required this.restaurantName,
+    required this.restaurantAddress,
+    required this.onAccept,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (data.active.isNotEmpty) ...[
+            const Text('Active job', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+            const SizedBox(height: 12),
+            ...data.active.map((job) {
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: SurfaceCard(
+                  onTap: () => context.go('/runner/active/${job['id']}'),
+                  child: Row(
+                    children: [
+                      const CircleAvatar(
+                        backgroundColor: AppTheme.lightGreen,
+                        child: Icon(Icons.navigation, color: AppTheme.primaryGreen),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(restaurantName(job), style: const TextStyle(fontWeight: FontWeight.w800)),
+                            Text(
+                              prettyStatus(job['status'] as String? ?? ''),
+                              style: const TextStyle(color: AppTheme.textGray, fontSize: 12),
+                            ),
+                          ],
                         ),
                       ),
-                    );
-                  }),
-              ],
-            );
-          },
-        ),
+                      const StatusPill(label: 'Continue'),
+                    ],
+                  ),
+                ),
+              );
+            }),
+            const SizedBox(height: 12),
+          ],
+          const Text('Available jobs', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+          const SizedBox(height: 12),
+          if (data.available.isEmpty)
+            const SurfaceCard(
+              child: Padding(
+                padding: EdgeInsets.symmetric(vertical: 24),
+                child: Center(child: Text('No jobs nearby right now. Pull to refresh.')),
+              ),
+            )
+          else
+            ...data.available.map((job) {
+              final payout = (job['payout_amount'] as num?) ?? 10;
+              final booking = job['bookings'] as Map<String, dynamic>?;
+              final party = booking?['party_size'] ?? 2;
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: SurfaceCard(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              restaurantName(job),
+                              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+                            ),
+                          ),
+                          Text(
+                            'RM${payout.toStringAsFixed(2)}',
+                            style: const TextStyle(
+                              color: AppTheme.primaryGreen,
+                              fontSize: 20,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Text(restaurantAddress(job), style: const TextStyle(color: AppTheme.textGray)),
+                      const SizedBox(height: 8),
+                      Text('Hold a table for $party people', style: const TextStyle(fontSize: 13)),
+                      const SizedBox(height: 12),
+                      ElevatedButton(
+                        onPressed: accepting ? null : () => onAccept(job),
+                        child: Text(accepting ? 'Accepting…' : 'Accept job'),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            }),
+        ],
       ),
     );
   }

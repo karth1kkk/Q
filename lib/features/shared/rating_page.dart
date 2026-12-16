@@ -4,6 +4,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../core/role_cache.dart';
 import '../../core/theme.dart';
+import '../../core/ui.dart';
 
 class RatingPage extends StatefulWidget {
   final String jobId;
@@ -61,40 +62,54 @@ class _RatingPageState extends State<RatingPage> {
     return Scaffold(
       backgroundColor: AppTheme.bgGray,
       appBar: AppBar(title: const Text('Rate this relay')),
-      body: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const Text('How did the handoff go?'),
-            const SizedBox(height: 12),
-            Row(
-              children: List.generate(5, (i) {
-                final value = i + 1;
-                return IconButton(
-                  onPressed: () => setState(() => _score = value),
-                  icon: Icon(
-                    value <= _score ? Icons.star : Icons.star_border,
-                    color: Colors.orange,
-                  ),
-                );
-              }),
-            ),
-            TextField(
-              controller: _comment,
-              decoration: const InputDecoration(labelText: 'Comment (optional)'),
-              maxLines: 3,
-            ),
-            if (_error != null) ...[
-              const SizedBox(height: 12),
-              Text(_error!, style: const TextStyle(color: Colors.red)),
+      body: PhoneShell(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SurfaceCard(
+                child: Column(
+                  children: [
+                    const Text(
+                      'How did the handoff go?',
+                      style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+                    ),
+                    const SizedBox(height: 16),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: List.generate(5, (i) {
+                        final value = i + 1;
+                        return IconButton(
+                          onPressed: () => setState(() => _score = value),
+                          icon: Icon(
+                            value <= _score ? Icons.star : Icons.star_border,
+                            color: AppTheme.warning,
+                            size: 36,
+                          ),
+                        );
+                      }),
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: _comment,
+                      decoration: const InputDecoration(labelText: 'Comment (optional)'),
+                      maxLines: 3,
+                    ),
+                  ],
+                ),
+              ),
+              if (_error != null) ...[
+                const SizedBox(height: 12),
+                Text(_error!, style: const TextStyle(color: Colors.red)),
+              ],
+              const Spacer(),
+              ElevatedButton(
+                onPressed: _saving ? null : _submit,
+                child: Text(_saving ? 'Saving…' : 'Submit rating'),
+              ),
             ],
-            const Spacer(),
-            ElevatedButton(
-              onPressed: _saving ? null : _submit,
-              child: Text(_saving ? 'Saving…' : 'Submit rating'),
-            ),
-          ],
+          ),
         ),
       ),
     );

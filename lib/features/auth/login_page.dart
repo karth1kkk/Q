@@ -1,4 +1,3 @@
-// lib/features/auth/login_page.dart
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -6,6 +5,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../core/role_cache.dart';
 import '../../core/session.dart';
 import '../../core/theme.dart';
+import '../../core/ui.dart';
 
 class LoginPage extends StatefulWidget {
   const LoginPage({super.key});
@@ -18,12 +18,11 @@ class _LoginPageState extends State<LoginPage> {
   final _emailController = TextEditingController();
   final _otpController = TextEditingController();
 
-  String _selectedRole = 'diner'; // 'diner' or 'runner'
+  String _selectedRole = 'diner';
   bool _codeSent = false;
   bool _loading = false;
   String? _error;
 
-  // ─── SEND OTP ────────────────────────────────────────────
   Future<void> _sendOtp() async {
     final email = _emailController.text.trim();
     if (email.isEmpty || !email.contains('@')) {
@@ -39,7 +38,7 @@ class _LoginPageState extends State<LoginPage> {
     try {
       await Supabase.instance.client.auth.signInWithOtp(
         email: email,
-        shouldCreateUser: true, // Allow new users to sign up
+        shouldCreateUser: true,
       );
       setState(() => _codeSent = true);
     } on AuthException catch (e) {
@@ -51,7 +50,6 @@ class _LoginPageState extends State<LoginPage> {
     }
   }
 
-  // ─── VERIFY OTP ──────────────────────────────────────────
   Future<void> _verifyOtp() async {
     setState(() {
       _loading = true;
@@ -71,8 +69,6 @@ class _LoginPageState extends State<LoginPage> {
       }
 
       final userId = response.session!.user.id;
-
-      // 1. Check if user exists
       final existing = await Supabase.instance.client
           .from('users')
           .select('role')
@@ -82,7 +78,6 @@ class _LoginPageState extends State<LoginPage> {
       final existingRole = existing?['role'] as String?;
 
       if (existingRole != null) {
-        // RETURNING USER
         RoleCache.set(existingRole);
         await sessionController.hydrateRole();
         if (!mounted) return;
@@ -90,8 +85,6 @@ class _LoginPageState extends State<LoginPage> {
         return;
       }
 
-      // NEW USER
-      // 2. Insert role into DB
       await Supabase.instance.client.from('users').upsert({
         'id': userId,
         'email': response.session!.user.email,
@@ -104,14 +97,11 @@ class _LoginPageState extends State<LoginPage> {
             .upsert({'user_id': userId});
       }
 
-      // 3. Set cache AFTER DB insert is successful
       RoleCache.set(_selectedRole);
       await sessionController.hydrateRole();
 
       if (!mounted) return;
-      // 4. Navigate
       context.go(_selectedRole == 'runner' ? '/runner/jobs' : '/diner/browse');
-
     } on AuthException catch (e) {
       setState(() => _error = e.message);
     } catch (e) {
@@ -128,207 +118,197 @@ class _LoginPageState extends State<LoginPage> {
     super.dispose();
   }
 
-  // ─── BUILD ───────────────────────────────────────────────
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Colors.white,
-      body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 400),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
+      body: PhoneShell(
+        child: Column(
+          children: [
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.fromLTRB(24, 48, 24, 24),
+              decoration: const BoxDecoration(
+                color: AppTheme.primaryGreen,
+                borderRadius: BorderRadius.vertical(bottom: Radius.circular(28)),
+              ),
+              child: const Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  // Logo / Header
-                  const Icon(Icons.restaurant_menu,
-                      size: 64, color: AppTheme.primaryGreen),
-                  const SizedBox(height: 16),
                   Text(
                     'Table Relay',
-                    style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                          fontWeight: FontWeight.bold,
-                          color: AppTheme.textDark,
-                        ),
-                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 28,
+                      fontWeight: FontWeight.w800,
+                    ),
                   ),
-                  const SizedBox(height: 8),
+                  SizedBox(height: 8),
                   Text(
-                    _codeSent
-                        ? 'Enter the code sent to\n${_emailController.text}'
-                        : 'Skip the queue. Or get paid to wait in one.',
-                    style: const TextStyle(color: AppTheme.textGray),
-                    textAlign: TextAlign.center,
+                    'Skip the queue. Or get paid to hold a table.',
+                    style: TextStyle(color: Colors.white, fontSize: 15),
                   ),
-                  const SizedBox(height: 32),
-
-                  if (!_codeSent) ...[
-                    // Role Selector
-                    const Text('I am a…',
-                        style: TextStyle(fontWeight: FontWeight.bold)),
-                    const SizedBox(height: 8),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: _RoleTile(
-                            label: 'Diner',
-                            icon: Icons.restaurant,
-                            selected: _selectedRole == 'diner',
-                            onTap: _loading
-                                ? null
-                                : () => setState(() => _selectedRole = 'diner'),
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: _RoleTile(
-                            label: 'Runner',
-                            icon: Icons.directions_run,
-                            selected: _selectedRole == 'runner',
-                            onTap: _loading
-                                ? null
-                                : () => setState(() => _selectedRole = 'runner'),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 24),
-
-                    // Email Input
-                    TextField(
-                      controller: _emailController,
-                      keyboardType: TextInputType.emailAddress,
-                      enabled: !_loading,
-                      decoration: InputDecoration(
-                        labelText: 'Email address',
-                        hintText: 'you@example.com',
-                        prefixIcon: const Icon(Icons.email_outlined),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(16),
-                        ),
-                        filled: true,
-                        fillColor: AppTheme.bgGray,
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    ElevatedButton(
-                      onPressed: _loading ? null : _sendOtp,
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppTheme.primaryGreen,
-                        padding: const EdgeInsets.symmetric(vertical: 16),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(16),
-                        ),
-                      ),
-                      child: _loading
-                          ? const SizedBox(
-                              height: 20,
-                              width: 20,
-                              child: CircularProgressIndicator(
-                                  strokeWidth: 2, color: Colors.white),
-                            )
-                          : Text(
-                              _selectedRole == 'runner'
-                                  ? 'Continue as Runner'
-                                  : 'Continue as Diner',
-                              style: const TextStyle(
-                                  fontSize: 16, fontWeight: FontWeight.bold),
-                            ),
-                    ),
-                  ] else ...[
-                    // OTP Input
-                    TextField(
-                      controller: _otpController,
-                      keyboardType: TextInputType.number,
-                      enabled: !_loading,
-                      autofocus: true,
-                      maxLength: 6,
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
-                          fontSize: 24, letterSpacing: 12, fontWeight: FontWeight.bold),
-                      decoration: InputDecoration(
-                        labelText: '6-digit code',
-                        hintText: '123456',
-                        counterText: '',
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(16),
-                        ),
-                        filled: true,
-                        fillColor: AppTheme.bgGray,
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    ElevatedButton(
-                      onPressed: _loading ? null : _verifyOtp,
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppTheme.primaryGreen,
-                        padding: const EdgeInsets.symmetric(vertical: 16),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(16),
-                        ),
-                      ),
-                      child: _loading
-                          ? const SizedBox(
-                              height: 20,
-                              width: 20,
-                              child: CircularProgressIndicator(
-                                  strokeWidth: 2, color: Colors.white),
-                            )
-                          : const Text('Verify & Continue',
-                              style: TextStyle(
-                                  fontSize: 16, fontWeight: FontWeight.bold)),
-                    ),
-                    const SizedBox(height: 8),
-                    TextButton.icon(
-                      onPressed: _loading
-                          ? null
-                          : () => setState(() {
-                                _codeSent = false;
-                                _otpController.clear();
-                                _error = null;
-                              }),
-                      icon: const Icon(Icons.arrow_back, size: 18),
-                      label: const Text('Change email'),
-                    ),
-                  ],
-
-                  // Error Message
-                  if (_error != null) ...[
-                    const SizedBox(height: 16),
-                    Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: Colors.red.shade50,
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Text(
-                        _error!,
-                        style: TextStyle(color: Colors.red.shade700),
-                        textAlign: TextAlign.center,
-                      ),
-                    ),
-                  ],
                 ],
               ),
             ),
-          ),
+            Expanded(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      _codeSent ? 'Enter your login code' : 'Get started',
+                      style: const TextStyle(
+                        fontSize: 22,
+                        fontWeight: FontWeight.w800,
+                        color: AppTheme.textDark,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      _codeSent
+                          ? 'We sent a 6-digit code to ${_emailController.text}. Check Mailpit while testing locally.'
+                          : 'Choose how you want to use Table Relay today.',
+                      style: const TextStyle(color: AppTheme.textGray),
+                    ),
+                    const SizedBox(height: 24),
+                    if (!_codeSent) ...[
+                      Row(
+                        children: [
+                          Expanded(
+                            child: _RoleTile(
+                              label: 'Diner',
+                              subtitle: 'Skip the queue',
+                              icon: Icons.restaurant,
+                              selected: _selectedRole == 'diner',
+                              onTap: _loading
+                                  ? null
+                                  : () => setState(() => _selectedRole = 'diner'),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: _RoleTile(
+                              label: 'Runner',
+                              subtitle: 'Earn by waiting',
+                              icon: Icons.directions_run,
+                              selected: _selectedRole == 'runner',
+                              onTap: _loading
+                                  ? null
+                                  : () => setState(() => _selectedRole = 'runner'),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 20),
+                      TextField(
+                        controller: _emailController,
+                        keyboardType: TextInputType.emailAddress,
+                        enabled: !_loading,
+                        decoration: const InputDecoration(
+                          labelText: 'Email address',
+                          hintText: 'you@example.com',
+                          prefixIcon: Icon(Icons.email_outlined),
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      ElevatedButton(
+                        onPressed: _loading ? null : _sendOtp,
+                        child: _loading
+                            ? const SizedBox(
+                                height: 20,
+                                width: 20,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.white,
+                                ),
+                              )
+                            : Text(
+                                _selectedRole == 'runner'
+                                    ? 'Continue as Runner'
+                                    : 'Continue as Diner',
+                              ),
+                      ),
+                    ] else ...[
+                      TextField(
+                        controller: _otpController,
+                        keyboardType: TextInputType.number,
+                        enabled: !_loading,
+                        autofocus: true,
+                        maxLength: 6,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          fontSize: 24,
+                          letterSpacing: 12,
+                          fontWeight: FontWeight.bold,
+                        ),
+                        decoration: const InputDecoration(
+                          labelText: '6-digit code',
+                          counterText: '',
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      ElevatedButton(
+                        onPressed: _loading ? null : _verifyOtp,
+                        child: _loading
+                            ? const SizedBox(
+                                height: 20,
+                                width: 20,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.white,
+                                ),
+                              )
+                            : const Text('Verify and continue'),
+                      ),
+                      TextButton(
+                        onPressed: _loading
+                            ? null
+                            : () => setState(() {
+                                  _codeSent = false;
+                                  _otpController.clear();
+                                  _error = null;
+                                }),
+                        child: const Text('Use a different email'),
+                      ),
+                    ],
+                    if (_error != null) ...[
+                      const SizedBox(height: 16),
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: Colors.red.shade50,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Text(
+                          _error!,
+                          style: TextStyle(color: Colors.red.shade700),
+                          textAlign: TextAlign.center,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );
   }
 }
 
-// ─── ROLE TILE WIDGET ────────────────────────────────────
 class _RoleTile extends StatelessWidget {
   final String label;
+  final String subtitle;
   final IconData icon;
   final bool selected;
   final VoidCallback? onTap;
 
   const _RoleTile({
     required this.label,
+    required this.subtitle,
     required this.icon,
     required this.selected,
     this.onTap,
@@ -337,34 +317,30 @@ class _RoleTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: selected ? AppTheme.lightGreen : Colors.white,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: BorderSide(
-          color: selected ? AppTheme.primaryGreen : Colors.grey.shade300,
-          width: selected ? 2 : 1,
-        ),
-      ),
+      color: selected ? AppTheme.lightGreen : AppTheme.bgGray,
+      borderRadius: BorderRadius.circular(16),
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(16),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 12),
+        child: Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: selected ? AppTheme.primaryGreen : Colors.transparent,
+              width: 1.5,
+            ),
+          ),
           child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Icon(
-                icon,
-                size: 32,
-                color: selected ? AppTheme.primaryGreen : AppTheme.textGray,
-              ),
-              const SizedBox(height: 8),
+              Icon(icon, color: selected ? AppTheme.primaryGreen : AppTheme.textGray),
+                    const SizedBox(height: 8),
               Text(
                 label,
-                style: TextStyle(
-                  fontWeight: selected ? FontWeight.bold : FontWeight.normal,
-                  color: selected ? AppTheme.primaryGreen : AppTheme.textDark,
-                ),
+                style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
               ),
+              Text(subtitle, style: const TextStyle(color: AppTheme.textGray, fontSize: 12)),
             ],
           ),
         ),

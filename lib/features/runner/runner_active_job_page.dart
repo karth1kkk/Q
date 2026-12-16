@@ -7,6 +7,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../core/location_service.dart';
 import '../../core/theme.dart';
+import '../../core/ui.dart';
 
 class RunnerActiveJobPage extends StatefulWidget {
   final String jobId;
@@ -33,7 +34,7 @@ class _RunnerActiveJobPageState extends State<RunnerActiveJobPage> {
     try {
       final job = await Supabase.instance.client
           .from('jobs')
-          .select('*, bookings(preorder_items, restaurants(name, lat, lng, address), diner_id)')
+          .select('*, bookings(preorder_items, party_size, restaurants(name, lat, lng, address), diner_id)')
           .eq('id', widget.jobId)
           .single();
       if (!mounted) return;
@@ -107,7 +108,6 @@ class _RunnerActiveJobPageState extends State<RunnerActiveJobPage> {
   }
 
   Future<void> _uploadReceipt(XFile photo) async {
-
     final uid = Supabase.instance.client.auth.currentUser!.id;
     final path = '$uid/${widget.jobId}.jpg';
     final bytes = await photo.readAsBytes();
@@ -121,6 +121,34 @@ class _RunnerActiveJobPageState extends State<RunnerActiveJobPage> {
       'p_job_id': widget.jobId,
       'p_receipt_photo_url': path,
     });
+  }
+
+  int _step(String status) {
+    switch (status) {
+      case 'checked_in':
+        return 1;
+      case 'seated':
+        return 2;
+      case 'ordered':
+        return 3;
+      case 'completed':
+        return 4;
+      default:
+        return 0;
+    }
+  }
+
+  String _cta(String status) {
+    switch (status) {
+      case 'accepted':
+        return "I'm at the restaurant";
+      case 'checked_in':
+        return 'I got a table';
+      case 'seated':
+        return 'Upload receipt and mark ordered';
+      default:
+        return 'Continue';
+    }
   }
 
   @override
@@ -137,93 +165,180 @@ class _RunnerActiveJobPageState extends State<RunnerActiveJobPage> {
     final lat = (restaurant?['lat'] as num?)?.toDouble() ?? 3.139;
     final lng = (restaurant?['lng'] as num?)?.toDouble() ?? 101.6869;
     final name = restaurant?['name'] as String? ?? 'Restaurant';
+    final step = _step(status);
+    final payout = (_job!['payout_amount'] as num?) ?? 10;
 
     return Scaffold(
       backgroundColor: AppTheme.bgGray,
       appBar: AppBar(
-        title: Text(name),
-        backgroundColor: Colors.white,
+        title: const Text('Active job'),
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back),
+          onPressed: () => context.go('/runner/jobs'),
+        ),
       ),
-      body: Column(
-        children: [
-          SizedBox(
-            height: 250,
-            child: GoogleMap(
-              initialCameraPosition: CameraPosition(target: LatLng(lat, lng), zoom: 16),
-              markers: {
-                Marker(
-                  markerId: const MarkerId('restaurant'),
-                  position: LatLng(lat, lng),
-                  infoWindow: InfoWindow(title: name),
-                ),
-              },
-              myLocationEnabled: true,
+      body: PhoneShell(
+        child: Column(
+          children: [
+            SizedBox(
+              height: 220,
+              child: GoogleMap(
+                initialCameraPosition: CameraPosition(target: LatLng(lat, lng), zoom: 16),
+                markers: {
+                  Marker(
+                    markerId: const MarkerId('restaurant'),
+                    position: LatLng(lat, lng),
+                    infoWindow: InfoWindow(title: name),
+                  ),
+                },
+                myLocationEnabled: true,
+              ),
             ),
-          ),
-          Expanded(
-            child: ListView(
-              padding: const EdgeInsets.all(24),
-              children: [
-                const Text('Current Status', style: TextStyle(color: AppTheme.textGray)),
-                const SizedBox(height: 8),
-                Text(
-                  status.toUpperCase(),
-                  style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: AppTheme.primaryGreen),
-                ),
-                if (_error != null) ...[
-                  const SizedBox(height: 12),
-                  Text(_error!, style: const TextStyle(color: Colors.red)),
-                ],
-                const SizedBox(height: 24),
-                if (status == 'accepted')
-                  _actionButton('I\'m at the restaurant', () => _run(_checkIn)),
-                if (status == 'checked_in')
-                  _actionButton('I got a table', () => _run(_markSeated)),
-                if (status == 'seated')
-                  _actionButton('Upload receipt and mark ordered', () => _run(_orderWithReceipt)),
-                if (status == 'ordered') ...[
-                  const Text('Show this QR to the diner at handoff.'),
-                  const SizedBox(height: 16),
-                  Center(
-                    child: QrImageView(
-                      data: _job!['handoff_token'] as String,
-                      size: 220,
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.all(16),
+                children: [
+                  SurfaceCard(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(name, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+                            ),
+                            Text(
+                              'RM${payout.toStringAsFixed(2)}',
+                              style: const TextStyle(
+                                color: AppTheme.primaryGreen,
+                                fontWeight: FontWeight.w800,
+                                fontSize: 18,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          restaurant?['address'] as String? ?? '',
+                          style: const TextStyle(color: AppTheme.textGray),
+                        ),
+                        const SizedBox(height: 12),
+                        StatusPill(label: prettyStatus(status)),
+                      ],
                     ),
                   ),
                   const SizedBox(height: 12),
-                  SelectableText(
-                    _job!['handoff_token'] as String,
-                    textAlign: TextAlign.center,
+                  SurfaceCard(
+                    child: Column(
+                      children: [
+                        _JobStep(title: 'Head to restaurant', done: step > 0, current: step == 0),
+                        _JobStep(title: 'Check in nearby', done: step > 1, current: step == 1),
+                        _JobStep(title: 'Secure the table', done: step > 2, current: step == 2),
+                        _JobStep(title: 'Order and show QR', done: step > 3, current: step == 3, last: true),
+                      ],
+                    ),
                   ),
-                  const SizedBox(height: 16),
-                  OutlinedButton(
-                    onPressed: _acting ? null : _load,
-                    child: const Text('Refresh handoff status'),
-                  ),
+                  if (_error != null) ...[
+                    const SizedBox(height: 12),
+                    Text(_error!, style: const TextStyle(color: Colors.red)),
+                  ],
+                  if (status == 'ordered') ...[
+                    const SizedBox(height: 12),
+                    SurfaceCard(
+                      child: Column(
+                        children: [
+                          const Text('Show this QR to the diner at handoff.'),
+                          const SizedBox(height: 16),
+                          QrImageView(
+                            data: _job!['handoff_token'] as String,
+                            size: 200,
+                          ),
+                          const SizedBox(height: 12),
+                          SelectableText(
+                            _job!['handoff_token'] as String,
+                            textAlign: TextAlign.center,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ],
-                if (status == 'completed')
-                  ElevatedButton(
-                    onPressed: () => context.go('/rate/${widget.jobId}'),
-                    child: const Text('Rate diner'),
-                  ),
-              ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
+      ),
+      bottomNavigationBar: PhoneShell(
+        expand: false,
+        child: Container(
+          color: Colors.white,
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
+          child: status == 'ordered'
+              ? OutlinedButton(
+                  onPressed: _acting ? null : _load,
+                  child: const Text('Refresh handoff status'),
+                )
+              : status == 'completed'
+                  ? ElevatedButton(
+                      onPressed: () => context.go('/rate/${widget.jobId}'),
+                      child: const Text('Rate diner'),
+                    )
+                  : ElevatedButton(
+                      onPressed: _acting
+                          ? null
+                          : () {
+                              if (status == 'accepted') _run(_checkIn);
+                              if (status == 'checked_in') _run(_markSeated);
+                              if (status == 'seated') _run(_orderWithReceipt);
+                            },
+                      child: Text(_acting ? 'Updating…' : _cta(status)),
+                    ),
+        ),
       ),
     );
   }
+}
 
-  Widget _actionButton(String label, VoidCallback onPressed) {
-    return ElevatedButton(
-      onPressed: _acting ? null : onPressed,
-      style: ElevatedButton.styleFrom(
-        padding: const EdgeInsets.symmetric(vertical: 20),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      ),
-      child: _acting
-          ? const CircularProgressIndicator(color: Colors.white)
-          : Text(label, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+class _JobStep extends StatelessWidget {
+  final String title;
+  final bool done;
+  final bool current;
+  final bool last;
+
+  const _JobStep({
+    required this.title,
+    required this.done,
+    required this.current,
+    this.last = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Column(
+          children: [
+            Icon(
+              done ? Icons.check_circle : Icons.radio_button_unchecked,
+              color: done || current ? AppTheme.primaryGreen : AppTheme.line,
+              size: 20,
+            ),
+            if (!last) Container(width: 2, height: 22, color: done ? AppTheme.primaryGreen : AppTheme.line),
+          ],
+        ),
+        const SizedBox(width: 10),
+        Padding(
+          padding: EdgeInsets.only(bottom: last ? 0 : 14),
+          child: Text(
+            title,
+            style: TextStyle(
+              fontWeight: current || done ? FontWeight.w800 : FontWeight.w500,
+              color: current ? AppTheme.primaryGreen : AppTheme.textDark,
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

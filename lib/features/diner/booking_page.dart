@@ -9,6 +9,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/theme.dart';
+import '../../core/ui.dart';
 
 class BookingPage extends StatefulWidget {
   final String bookingId;
@@ -189,12 +190,40 @@ class _BookingPageState extends State<BookingPage> {
     await _confirmHandoff(token);
   }
 
+  int _stepIndex(String bookingStatus, String? jobStatus) {
+    if (bookingStatus == 'completed' || jobStatus == 'completed') return 5;
+    if (jobStatus == 'ordered' || bookingStatus == 'runner_seated' || bookingStatus == 'handoff_pending') {
+      return 4;
+    }
+    if (jobStatus == 'seated' || jobStatus == 'checked_in') return 3;
+    if (jobStatus == 'accepted' || bookingStatus == 'runner_assigned') return 2;
+    if (bookingStatus == 'matching' || bookingStatus == 'paid') return 1;
+    return 0;
+  }
+
+  String _headline(int step) {
+    switch (step) {
+      case 0:
+        return 'Complete payment to find a runner';
+      case 1:
+        return 'Looking for a nearby runner';
+      case 2:
+        return 'Your runner is on the way';
+      case 3:
+        return 'Table secured. Food is being prepared';
+      case 4:
+        return 'Your table is ready. Head over now';
+      default:
+        return 'Relay complete';
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final booking = _booking;
     if (booking == null) {
       return Scaffold(
-        appBar: AppBar(title: const Text('Booking')),
+        appBar: AppBar(title: const Text('Relay')),
         body: Center(child: _error == null ? const CircularProgressIndicator() : Text(_error!)),
       );
     }
@@ -205,60 +234,212 @@ class _BookingPageState extends State<BookingPage> {
     final total = ((booking['convenience_fee'] as num?) ?? 0) +
         ((booking['booking_fee'] as num?) ?? 0) +
         ((booking['food_deposit'] as num?) ?? 0);
+    final step = _stepIndex(status, jobStatus);
 
     return Scaffold(
       backgroundColor: AppTheme.bgGray,
-      appBar: AppBar(title: Text(restaurant?['name'] as String? ?? 'Booking')),
-      body: ListView(
-        padding: const EdgeInsets.all(24),
-        children: [
-          Text(restaurant?['address'] as String? ?? '', style: const TextStyle(color: AppTheme.textGray)),
-          const SizedBox(height: 16),
-          Text('Booking status: $status', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
-          if (jobStatus != null) Text('Runner status: $jobStatus'),
-          const SizedBox(height: 8),
-          Text('Amount: RM${total.toStringAsFixed(2)}'),
-          if (jobStatus == 'ordered')
-            const Padding(
-              padding: EdgeInsets.only(top: 16),
-              child: Text('Your table is ready. Head over now and scan the runner QR within 10 minutes.'),
-            ),
-          if (_error != null) ...[
-            const SizedBox(height: 12),
-            Text(_error!, style: const TextStyle(color: Colors.red)),
-          ],
-          const SizedBox(height: 24),
-          if (status == 'pending_payment')
-            ElevatedButton(
-              onPressed: _paying ? null : _pay,
-              child: Text(_paying ? 'Starting payment…' : 'Pay now'),
-            ),
-          if (jobStatus == 'ordered') ...[
-            ElevatedButton(
-              onPressed: _confirming ? null : _scanHandoff,
-              child: Text(_confirming ? 'Confirming…' : 'Scan handoff QR'),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _handoffController,
-              decoration: const InputDecoration(
-                labelText: 'Or paste handoff code',
-                border: OutlineInputBorder(),
+      appBar: AppBar(
+        title: const Text('Your relay'),
+        leading: IconButton(
+          icon: const Icon(Icons.close),
+          onPressed: () => context.go('/diner/activity'),
+        ),
+      ),
+      body: PhoneShell(
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            SurfaceCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  StatusPill(label: prettyStatus(jobStatus ?? status)),
+                  const SizedBox(height: 10),
+                  Text(
+                    _headline(step),
+                    style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    restaurant?['name'] as String? ?? 'Booking',
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  Text(
+                    restaurant?['address'] as String? ?? '',
+                    style: const TextStyle(color: AppTheme.textGray),
+                  ),
+                ],
               ),
             ),
-            const SizedBox(height: 8),
-            OutlinedButton(
-              onPressed: _confirming ? null : () => _confirmHandoff(_handoffController.text),
-              child: const Text('Confirm with code'),
+            const SizedBox(height: 12),
+            SurfaceCard(
+              child: Column(
+                children: [
+                  _TimelineStep(title: 'Payment', subtitle: 'Secure the table and pre-order', done: step > 0, current: step == 0),
+                  _TimelineStep(title: 'Matching', subtitle: 'A runner accepts your request', done: step > 1, current: step == 1),
+                  _TimelineStep(title: 'On the way', subtitle: 'Runner heads to the restaurant', done: step > 2, current: step == 2),
+                  _TimelineStep(title: 'Holding table', subtitle: 'Check-in, seat, and order', done: step > 3, current: step == 3),
+                  _TimelineStep(title: 'Handoff', subtitle: 'Scan QR at the restaurant', done: step > 4, current: step == 4),
+                  _TimelineStep(title: 'Complete', subtitle: 'Enjoy your table', done: step >= 5, current: step == 5, last: true),
+                ],
+              ),
             ),
+            const SizedBox(height: 12),
+            SurfaceCard(
+              child: Column(
+                children: [
+                  _FeeRow(label: 'Food deposit', value: (booking['food_deposit'] as num?) ?? 0),
+                  _FeeRow(label: 'Convenience fee', value: (booking['convenience_fee'] as num?) ?? 0),
+                  _FeeRow(label: 'Booking fee', value: (booking['booking_fee'] as num?) ?? 0),
+                  const Divider(height: 20),
+                  Row(
+                    children: [
+                      const Expanded(child: Text('Total', style: TextStyle(fontWeight: FontWeight.w800))),
+                      Text('RM${total.toStringAsFixed(2)}', style: const TextStyle(fontWeight: FontWeight.w800)),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            if (jobStatus == 'ordered') ...[
+              const SizedBox(height: 12),
+              SurfaceCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const Text(
+                      'Scan the runner QR within 10 minutes of arrival.',
+                      style: TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                    const SizedBox(height: 12),
+                    ElevatedButton(
+                      onPressed: _confirming ? null : _scanHandoff,
+                      child: Text(_confirming ? 'Confirming…' : 'Scan handoff QR'),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: _handoffController,
+                      decoration: const InputDecoration(labelText: 'Or paste handoff code'),
+                    ),
+                    const SizedBox(height: 8),
+                    OutlinedButton(
+                      onPressed: _confirming ? null : () => _confirmHandoff(_handoffController.text),
+                      child: const Text('Confirm with code'),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+            if (status == 'completed' && _job != null) ...[
+              const SizedBox(height: 12),
+              OutlinedButton(
+                onPressed: () => context.push('/rate/${_job!['id']}'),
+                child: const Text('Rate runner'),
+              ),
+            ],
+            if (_error != null) ...[
+              const SizedBox(height: 12),
+              Text(_error!, style: const TextStyle(color: Colors.red)),
+            ],
+            const SizedBox(height: 80),
           ],
-          if (status == 'completed' && _job != null)
-            OutlinedButton(
-              onPressed: () => context.push('/rate/${_job!['id']}'),
-              child: const Text('Rate runner'),
-            ),
+        ),
+      ),
+      bottomNavigationBar: status == 'pending_payment'
+          ? PhoneShell(
+              expand: false,
+              child: Container(
+                color: Colors.white,
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
+                child: ElevatedButton(
+                  onPressed: _paying ? null : _pay,
+                  child: Text(_paying ? 'Starting payment…' : 'Pay RM${total.toStringAsFixed(2)}'),
+                ),
+              ),
+            )
+          : null,
+    );
+  }
+}
+
+class _FeeRow extends StatelessWidget {
+  final String label;
+  final num value;
+  const _FeeRow({required this.label, required this.value});
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Row(
+        children: [
+          Expanded(child: Text(label, style: const TextStyle(color: AppTheme.textGray))),
+          Text('RM${value.toStringAsFixed(2)}'),
         ],
       ),
+    );
+  }
+}
+
+class _TimelineStep extends StatelessWidget {
+  final String title;
+  final String subtitle;
+  final bool done;
+  final bool current;
+  final bool last;
+
+  const _TimelineStep({
+    required this.title,
+    required this.subtitle,
+    required this.done,
+    required this.current,
+    this.last = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final color = done || current ? AppTheme.primaryGreen : AppTheme.line;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Column(
+          children: [
+            Container(
+              width: 18,
+              height: 18,
+              decoration: BoxDecoration(
+                color: done ? AppTheme.primaryGreen : Colors.white,
+                shape: BoxShape.circle,
+                border: Border.all(color: color, width: 2),
+              ),
+              child: done
+                  ? const Icon(Icons.check, size: 12, color: Colors.white)
+                  : null,
+            ),
+            if (!last)
+              Container(width: 2, height: 36, color: done ? AppTheme.primaryGreen : AppTheme.line),
+          ],
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Padding(
+            padding: EdgeInsets.only(bottom: last ? 0 : 16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: TextStyle(
+                    fontWeight: FontWeight.w800,
+                    color: current ? AppTheme.primaryGreen : AppTheme.textDark,
+                  ),
+                ),
+                Text(subtitle, style: const TextStyle(color: AppTheme.textGray, fontSize: 12)),
+              ],
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

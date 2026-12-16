@@ -1,7 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+
 import '../../core/role_cache.dart';
+import '../../core/theme.dart';
+import '../../core/ui.dart';
 
 class RunnerShell extends StatelessWidget {
   final Widget child;
@@ -16,13 +19,23 @@ class RunnerShell extends StatelessWidget {
       body: child,
       bottomNavigationBar: NavigationBar(
         selectedIndex: index,
+        backgroundColor: Colors.white,
+        indicatorColor: AppTheme.lightGreen,
         onDestinationSelected: (i) {
           if (i == 0) context.go('/runner/jobs');
           if (i == 1) context.go('/runner/profile');
         },
         destinations: const [
-          NavigationDestination(icon: Icon(Icons.work), label: 'Jobs'),
-          NavigationDestination(icon: Icon(Icons.account_circle), label: 'Profile'),
+          NavigationDestination(
+            icon: Icon(Icons.work_outline),
+            selectedIcon: Icon(Icons.work),
+            label: 'Jobs',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.person_outline),
+            selectedIcon: Icon(Icons.person),
+            label: 'Account',
+          ),
         ],
       ),
     );
@@ -94,40 +107,73 @@ class _RunnerProfilePageState extends State<RunnerProfilePage> {
 
   @override
   Widget build(BuildContext context) {
+    final email = Supabase.instance.client.auth.currentUser?.email ?? 'Runner';
     return Scaffold(
-      appBar: AppBar(title: const Text('Runner Profile')),
-      body: ListView(
-        padding: const EdgeInsets.all(24),
-        children: [
-          Text(_verified ? 'IC verified' : 'IC pending verification'),
-          const SizedBox(height: 8),
-          Text('Deposit status: $_depositStatus'),
-          const SizedBox(height: 16),
-          TextField(
-            controller: _icController,
-            decoration: const InputDecoration(
-              labelText: 'IC number',
-              border: OutlineInputBorder(),
+      backgroundColor: AppTheme.bgGray,
+      appBar: AppBar(title: const Text('Account')),
+      body: PhoneShell(
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            SurfaceCard(
+              child: Row(
+                children: [
+                  const CircleAvatar(
+                    radius: 28,
+                    backgroundColor: AppTheme.lightGreen,
+                    child: Icon(Icons.directions_run, color: AppTheme.primaryGreen),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(email, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+                        Text(
+                          _verified ? 'IC verified runner' : 'IC pending verification',
+                          style: const TextStyle(color: AppTheme.textGray),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
             ),
-          ),
-          const SizedBox(height: 16),
-          FilledButton(
-            onPressed: _saving ? null : _saveOnboarding,
-            child: Text(_saving ? 'Saving…' : 'Save onboarding + RM50 deposit'),
-          ),
-          if (_message != null) ...[
-            const SizedBox(height: 12),
-            Text(_message!),
+            const SizedBox(height: 16),
+            SurfaceCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('Onboarding', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+                  const SizedBox(height: 6),
+                  Text('Deposit status: $_depositStatus', style: const TextStyle(color: AppTheme.textGray)),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: _icController,
+                    decoration: const InputDecoration(labelText: 'IC number'),
+                  ),
+                  const SizedBox(height: 12),
+                  ElevatedButton(
+                    onPressed: _saving ? null : _saveOnboarding,
+                    child: Text(_saving ? 'Saving…' : 'Save onboarding + RM50 deposit'),
+                  ),
+                  if (_message != null) ...[
+                    const SizedBox(height: 12),
+                    Text(_message!),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(height: 24),
+            OutlinedButton(
+              onPressed: () async {
+                RoleCache.clear();
+                await Supabase.instance.client.auth.signOut();
+              },
+              child: const Text('Sign out'),
+            ),
           ],
-          const SizedBox(height: 32),
-          FilledButton(
-            onPressed: () async {
-              RoleCache.clear();
-              await Supabase.instance.client.auth.signOut();
-            },
-            child: const Text('Sign Out'),
-          ),
-        ],
+        ),
       ),
     );
   }

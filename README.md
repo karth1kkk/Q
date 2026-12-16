@@ -1,69 +1,125 @@
-# Q: Table Relay 🍽️
+# Table Relay
 
-A two-sided marketplace that lets diners skip restaurant queues by paying verified "queue runners" to hold their table and pre-order their food.
+A two-sided marketplace for Malaysia. Diners pay queue runners to hold a table and pre-order food, then walk in and sit.
 
 **Tagline:** *Never queue again. Pre-order, pre-pay, walk in and sit.*
+
+This README describes both the product idea and the current local MVP, so the idea can be improved before the next build.
 
 ---
 
 ## Table of Contents
 
-1. [What This Is](#what-this-is)
-2. [How It Works](#how-it-works)
-3. [Business Model](#business-model)
-4. [Core User Flows](#core-user-flows)
-5. [Tech Stack (Flutter + JavaScript Backend)](#tech-stack-flutter--javascript-backend)
-6. [Data Model](#data-model)
-7. [API Design](#api-design)
-8. [App Structure](#app-structure)
-9. [Payments & Escrow](#payments--escrow)
-10. [Trust & Safety](#trust--safety)
-11. [Restaurant Partnerships](#restaurant-partnerships)
-12. [MVP Scope (Phase 1)](#mvp-scope-phase-1)
-13. [Manual MVP First](#manual-mvp-first)
-14. [Roadmap](#roadmap)
-15. [Launch Plan](#launch-plan)
-16. [Legal & Compliance (Malaysia)](#legal--compliance-malaysia)
-17. [Risks & Mitigations](#risks--mitigations)
-18. [Metrics to Track](#metrics-to-track)
-19. [Getting Started (Dev)](#getting-started-dev)
+1. [Current Status](#current-status)
+2. [What This Is](#what-this-is)
+3. [Decisions Already Made](#decisions-already-made)
+4. [How It Works Today](#how-it-works-today)
+5. [Business Model](#business-model)
+6. [Core User Flows](#core-user-flows)
+7. [Tech Stack](#tech-stack)
+8. [UI / UX](#ui--ux)
+9. [Data Model](#data-model)
+10. [Backend: RPCs and Edge Functions](#backend-rpcs-and-edge-functions)
+11. [App Structure](#app-structure)
+12. [Payments](#payments)
+13. [Trust & Safety](#trust--safety)
+14. [Restaurant Partnerships](#restaurant-partnerships)
+15. [Phase 1 Scope vs Built](#phase-1-scope-vs-built)
+16. [Open Product Questions](#open-product-questions)
+17. [Roadmap](#roadmap)
+18. [Launch Plan](#launch-plan)
+19. [Legal & Compliance (Malaysia)](#legal--compliance-malaysia)
+20. [Risks & Mitigations](#risks--mitigations)
+21. [Metrics to Track](#metrics-to-track)
+22. [Getting Started (Local Dev)](#getting-started-local-dev)
+23. [Manual MVP First](#manual-mvp-first)
+
+---
+
+## Current Status
+
+**As of 16 Dec 2026.** The Flutter + Supabase MVP can run locally on this Mac as a web app. A diner can sign in, book a partner restaurant, pay with Stripe test checkout, and a runner can accept the job, check in, upload a receipt, and complete QR / code handoff. Ratings work after completion.
+
+This is a local prototype, not a launch-ready product.
+
+| Area | Status |
+|---|---|
+| Local app | Web at `http://127.0.0.1:5173` |
+| Local backend | Supabase at `http://127.0.0.1:54321` |
+| Local OTP inbox | Mailpit at `http://127.0.0.1:54324` |
+| Local Studio | `http://127.0.0.1:54323` |
+| Auth | Email OTP, 6-digit code |
+| Payments | Stripe test mode. Web uses Checkout. Native uses Payment Sheet. |
+| UI | Grab-inspired diner and runner flows |
+| Platforms generated | Android, iOS, Web, macOS |
+| Admin dashboard | Not built |
+| Billplz / FPX / DuitNow | Not built |
+| Phone OTP | Not built |
+| Live queue data | Static `avg_queue_minutes` only |
+| Escrow / instant payout | Ledger rows only; payouts stay `pending` |
+
+Repo location: `/Users/karth1kkk/Documents/Q/q`  
+Git branch: `main`  
+Latest committed work: core booking, Stripe, maps. Grab-style UI and runner booking-read policy are currently uncommitted local changes.
 
 ---
 
 ## What This Is
 
-Q connects two groups:
+Table Relay connects two groups:
 
-- **Diners** who don't want to wait in line at popular restaurants.
-- **Queue Runners** who are willing to queue, get a table, pre-order food, and hand the table off to the diner when they arrive — for a fee.
+- **Diners** who do not want to wait in line at popular restaurants.
+- **Queue runners** who queue, get a table, pre-order food, and hand the table to the diner for a fee.
 
-The platform earns a **commission per completed job** plus a small **booking fee** from the diner. Runners pay a **refundable deposit** (not a fee) to filter out flakes.
+The platform earns a commission per completed job plus a booking fee from the diner. Runners are meant to place a **refundable RM50 deposit** to filter out flakes. That deposit is recorded in the current app, and is not collected through a payment provider yet.
 
-> ⚠️ This is NOT table-scalping. Every partner restaurant must explicitly consent to proxy queuing. See [Restaurant Partnerships](#restaurant-partnerships).
+> This is not table-scalping. Every partner restaurant must explicitly consent to proxy queuing. See [Restaurant Partnerships](#restaurant-partnerships).
 
 ---
 
-## How It Works
+## Decisions Already Made
 
-### For Diners
-1. Open app → browse partner restaurants → see live queue estimate.
-2. Select a **relay slot** (date + time window) and pre-select menu items.
-3. Pay **convenience fee + food deposit** (held in escrow).
-4. A runner is dispatched, queues, gets the table, and orders the pre-selected food.
-5. Diner arrives → scans QR at the table to confirm handoff → escrow releases.
-6. Diner eats. Runner has already left.
+These were confirmed during the current build:
 
-### For Queue Runners
-1. Sign up → verify IC + selfie → pay **refundable RM50 deposit**.
-2. Browse nearby jobs → accept → queue → get seated → order → handoff.
-3. Get paid instantly to e-wallet minus platform commission.
-4. Build rating; unlock premium restaurants and priority jobs.
+| Decision | Choice | Why |
+|---|---|---|
+| Client | **Flutter / Dart** | Stay on the existing app. No React Native rewrite. |
+| Backend | **Supabase + TypeScript Edge Functions** | Keep Postgres, Auth, Storage, and Deno functions. No Node.js API yet. |
+| Local run target | **Web on this Mac**, plus macOS support | `flutter run` looking for a phone is not the local workflow. |
+| Auth for MVP | **Email OTP** | Faster to test locally with Mailpit. Phone OTP remains a Phase 1 gap. |
+| Payments for MVP | **Stripe** | Cards / Checkout work locally. Billplz is still the intended Malaysia rail. |
+| UI direction | **Grab-like** | Green, cards, sticky CTAs, tracking timeline, Home / Activity / Account. |
 
-### For Restaurants
-- Guaranteed **pre-paid covers** during peak hours.
-- **Faster table turnover** (food is ordered the moment the runner sits).
-- Free **queue analytics dashboard**.
-- **Zero no-shows** from the Table Relay channel (diners pre-pay).
+Do not switch stack unless the idea itself changes.
+
+---
+
+## How It Works Today
+
+### For diners
+1. Sign in with email OTP and choose **Diner**.
+2. Browse partner restaurants. Search by name/address. Filter **Long wait** for queues of 25+ minutes.
+3. Open a restaurant, set party size, and pre-order at least one menu item.
+4. Booking is created for **now through the next hour**. There is no date/slot picker yet.
+5. Pay convenience fee + booking fee + food deposit.
+6. Watch the relay timeline: payment → matching → runner on the way → holding table → handoff.
+7. When the runner marks food ordered, go to the restaurant, scan the runner QR or paste the handoff code.
+8. Rate the runner.
+
+### For runners
+1. Sign in with email OTP and choose **Runner**.
+2. Optional onboarding: save IC number. The app records a RM50 deposit as `held` for MVP.
+3. See available jobs with restaurant, address, party size, and RM payout.
+4. Accept a job. Location is required. Distance is calculated and shown; far jobs are still accepted.
+5. Check in within **250 m** of the restaurant.
+6. Mark seated, upload a receipt photo, then show the handoff QR and code.
+7. After diner handoff, rate the diner.
+
+### For restaurants
+The current app has no restaurant portal. Partner venues are seeded in the database:
+- Oriental Kopi (Mid Valley) — 35 min typical queue
+- Nasi Kandar Pelita — 20 min
+- Village Park Restaurant — 25 min
 
 ---
 
@@ -71,107 +127,134 @@ The platform earns a **commission per completed job** plus a small **booking fee
 
 | Stream | Amount | Payer | Notes |
 |---|---|---|---|
-| Transaction commission | 15–20% of convenience fee | Deducted from runner payout | Core revenue |
-| Diner booking fee | RM2–5 per booking | Diner | Built into convenience fee |
-| Restaurant featured placement | TBD | Restaurant | Phase 3+ |
-| Runner deposit | RM50 (refundable) | Runner | NOT revenue — held in escrow |
+| Convenience fee | **RM12** per booking | Diner | Current hardcoded amount |
+| Booking fee | **RM2** per booking | Diner | Current hardcoded amount |
+| Food deposit | Sum of pre-order prices | Diner | Charged up front with the booking |
+| Runner payout | **RM10** default | Platform | Plus **RM1** if diner is more than 10 minutes late after order |
+| Platform commission | **RM4** per job | Deducted from diner fees | Current hardcoded amount |
+| Runner deposit | RM50 refundable | Runner | Recorded as `held`. Not charged yet. |
+| Featured placement | TBD | Restaurant | Later phase |
 
-**Unit economics per job (example):**
-- Diner pays: RM12 convenience fee + RM2 booking fee + food deposit (escrow)
-- Runner earns: RM10
-- Platform keeps: RM2 (commission) + RM2 (booking fee) = **RM4/job**
-- 100 jobs/day → RM400/day gross platform revenue
+**Current unit economics per job:**
+- Diner pays: RM12 + RM2 + food deposit
+- Runner earns: RM10, or RM11 if the diner is late
+- Platform keeps: RM4, before Stripe fees and any late-penalty adjustment
+- 100 jobs/day → RM400/day gross platform revenue, before payment costs
+
+The late-diner rule currently **adds RM1 to the runner payout**. It does not yet forfeit the diner food deposit.
 
 ---
 
 ## Core User Flows
 
-### 1. Diner Booking Flow
+### 1. Diner booking flow (current app)
 ```
-[Browse Restaurants]
-   → [Select Restaurant]
-   → [View Queue Estimate + Slots]
-   → [Pick Slot + Pre-order Menu]
-   → [Pay: Convenience Fee + Booking Fee + Food Deposit]
-   → [Order Created → Runner Matching]
-   → [Runner Assigned → Notified]
-   → [Runner Seated → Diner Notified "Head over now"]
-   → [Diner Arrives → Scan QR → Handoff Confirmed]
-   → [Escrow Releases → Food Deposit Settled]
-   → [Rate Runner]
-```
-
-### 2. Runner Job Flow
-```
-[Browse Available Jobs (nearby, by time)]
-   → [Accept Job]
-   → [Navigate to Restaurant]
-   → [Check-in at Restaurant (GPS + timestamp)]
-   → [Queue → Get Table]
-   → [Order Pre-selected Food (photo proof)]
-   → [Mark "Seated & Ordered"]
-   → [Wait for Diner → Handoff QR Scan]
-   → [Job Complete → Payout]
+[Login with email OTP]
+  → [Choose Diner]
+  → [Home: search / filter restaurants]
+  → [Restaurant: party size + pre-order]
+  → [Create booking: now → +1 hour]
+  → [Pay with Stripe]
+  → [Relay timeline]
+  → [Runner assigned / holding table / food ordered]
+  → [Scan QR or paste handoff code]
+  → [Rate runner]
 ```
 
-### 3. Handoff Confirmation
-- Diner scans a **QR code** displayed on the runner's app (or a table-tent QR if restaurant supports it).
-- Backend verifies: runner GPS at restaurant + order receipt photo + QR match.
-- Escrow releases automatically.
+### 2. Runner job flow (current app)
+```
+[Login with email OTP]
+  → [Choose Runner]
+  → [Jobs: available list]
+  → [Accept job with GPS]
+  → [Active job map]
+  → [Check in within 250 m]
+  → [Mark seated]
+  → [Upload receipt and mark ordered]
+  → [Show QR + code]
+  → [Job completes after diner handoff]
+  → [Rate diner]
+```
+
+### 3. Handoff confirmation
+- Runner sees a QR and a selectable handoff token.
+- Diner scans the QR, or pastes the code on web where camera scan is unreliable.
+- Backend checks the token, job status `ordered`, and that the caller is the diner or runner.
+- Diner confirmation requires a token. After more than 10 minutes from `ordered_at`, late minutes are recorded and RM1 is added to payout.
+- Booking and job both move to `completed`.
+- `runner_payout` and `platform_commission` transactions are inserted as `pending`.
 
 ---
 
-## Tech Stack (Flutter + JavaScript Backend)
+## Tech Stack
 
-| Layer | Recommendation | Why |
+| Layer | Current choice | Notes |
 |---|---|---|
-| Mobile app | **Flutter (3.x)** | Single codebase iOS + Android, consistent UI, hot reload |
-| State management | **Riverpod** (or Bloc) | Testable, scales from MVP to production |
-| Navigation | **go_router** | Declarative, deep-link friendly |
-| HTTP / API | **dio** + **retrofit** | Typed REST client, interceptors for auth |
-| Backend | **Supabase** (PostgreSQL + Auth + Realtime + Storage + Edge Functions) | JavaScript/TypeScript backend logic, no server to manage |
-| Auth | **Supabase Auth** (phone OTP) | Works with `supabase_flutter` SDK |
-| Realtime | **Supabase Realtime** | Live job status without extra infra |
-| Server logic | **Supabase Edge Functions** (TypeScript/Deno) | Payment webhooks, handoff validation, payouts |
-| Payments | **Billplz** (FPX/DuitNow) + **Stripe** (cards) | Local MY rails + international fallback |
-| Push notifications | **Firebase Cloud Messaging** via `firebase_messaging` | Free, reliable |
-| Maps | **google_maps_flutter** | GPS check-in, routing |
-| Camera / QR | **mobile_scanner** + **image_picker** | Handoff QR + receipt photo |
-| Location | **geolocator** | GPS check-in with permission flow |
-| Storage | **Supabase Storage** | Receipt photos, IC verification |
-| Admin | **Next.js on Vercel** + Supabase service role | Manage restaurants, disputes, payouts |
+| App | Flutter 3.x / Dart 3.14 | `package:material_ui` |
+| Navigation | `go_router` 17.5.0 | Role redirects after login |
+| State | Local `StatefulWidget` + `RoleCache` + `SessionController` | No Riverpod / Bloc yet |
+| Backend client | `supabase_flutter` | Uses publishable / anon key from `.env` |
+| Env | `flutter_dotenv` | `.env` is a Flutter asset and is gitignored |
+| Auth | Supabase Auth email OTP | Local codes appear in Mailpit |
+| Database | Supabase Postgres | RLS enabled |
+| Server logic | RPCs + 3 Edge Functions | TypeScript / Deno |
+| Payments | Stripe | Checkout on web, Payment Sheet on native |
+| Maps | `google_maps_flutter` | Runner active job |
+| Location | `geolocator` | Accept, check-in, 30s runner location pings |
+| QR | `qr_flutter` + `mobile_scanner` | Show and scan handoff |
+| Photos | `image_picker` | Gallery first, camera fallback |
+| Browser checkout | `url_launcher` | Stripe Checkout redirect |
+| Admin | None | Planned later |
 
-**MVP shortcut:** Flutter + Supabase (auth + DB + realtime + storage + Edge Functions) + Billplz gets you to a testable app fast. All backend logic is JavaScript/TypeScript — no separate Node server to deploy.
+**Not in the current app:** Riverpod, dio, retrofit, Billplz, Firebase Cloud Messaging, Next.js admin.
 
-### Why this combination works
-- **Flutter** gives you one polished app for both iOS and Android, with excellent camera/GPS/maps plugins for the runner flows (check-in, QR scan, receipt photo).
-- **Supabase** gives you a real PostgreSQL database (critical for Table Relay's relational data — bookings → jobs → transactions), plus auth, realtime, and file storage in one.
-- **Edge Functions in TypeScript** let you write server-side logic (Billplz webhook, handoff validation, payout calculation) in JavaScript — no need to learn a new backend language.
-- **No server to manage** — Supabase is hosted, so you focus on the app and the business, not DevOps.
+### Why this stack
+- One Flutter app covers diner and runner.
+- Supabase holds relational booking → job → transaction data.
+- Edge Functions keep payment secrets off the client.
+- A Node.js API can be added later if Edge Functions become too small. The data model can stay the same.
 
-### When to add a Node.js API later
-If you outgrow Supabase Edge Functions (complex payout logic, heavy background jobs, custom integrations), you can add a **Node.js (NestJS) API** on Railway/Render and have Flutter call it alongside Supabase. The data model and API contract below stay the same — you're just moving logic to a dedicated service.
+---
+
+## UI / UX
+
+The current UI is Grab-inspired:
+
+- Green `#00B14F`, light gray background, white cards
+- Login with diner / runner tiles
+- Diner tabs: **Home**, **Activity**, **Account**
+- Runner tabs: **Jobs**, **Account**
+- Restaurant page with hero image, party size, quantity steppers, sticky checkout
+- Booking page with GrabFood-style timeline and sticky pay button
+- Runner jobs with prominent RM payout
+- Active job with map, step list, and one bottom action
+- Phone-width shell, max 480 px, for local web
+
+Known UI limits:
+- Queue time is a stored average, not a live estimate
+- Restaurant cards use a shared stock photo
+- Location header is hardcoded to **Klang Valley**
+- Runner onboarding does not block job access
+- Active job map on web depends on a Google Maps key and browser support
 
 ---
 
 ## Data Model
 
-Core tables (PostgreSQL via Supabase):
+PostgreSQL via Supabase. Core tables:
 
 ```sql
--- Users (both diners and runners)
 users (
-  id UUID PK,
+  id UUID PK → auth.users,
   phone TEXT UNIQUE,
   name TEXT,
-  role TEXT CHECK (role IN ('diner','runner','admin')),
   email TEXT,
+  role TEXT CHECK (role IN ('diner','runner','admin')),
   created_at TIMESTAMPTZ
 )
 
--- Runner-specific profile
 runner_profiles (
-  user_id UUID PK FK→users,
+  user_id UUID PK → users,
   ic_number TEXT,
   ic_verified BOOLEAN DEFAULT FALSE,
   selfie_url TEXT,
@@ -179,10 +262,12 @@ runner_profiles (
   deposit_amount NUMERIC,
   rating_avg NUMERIC DEFAULT 0,
   jobs_completed INT DEFAULT 0,
-  is_active BOOLEAN DEFAULT TRUE
+  is_active BOOLEAN DEFAULT TRUE,
+  last_lat NUMERIC,
+  last_lng NUMERIC,
+  last_location_at TIMESTAMPTZ
 )
 
--- Restaurants (partner venues)
 restaurants (
   id UUID PK,
   name TEXT,
@@ -195,26 +280,24 @@ restaurants (
   is_active BOOLEAN DEFAULT TRUE
 )
 
--- Menu items (for pre-ordering)
 menu_items (
   id UUID PK,
-  restaurant_id UUID FK→restaurants,
+  restaurant_id UUID → restaurants,
   name TEXT,
   price NUMERIC,
   is_available BOOLEAN DEFAULT TRUE
 )
 
--- Bookings (a diner's request)
 bookings (
   id UUID PK,
-  diner_id UUID FK→users,
-  restaurant_id UUID FK→restaurants,
+  diner_id UUID → users,
+  restaurant_id UUID → restaurants,
   slot_start TIMESTAMPTZ,
   slot_end TIMESTAMPTZ,
   party_size INT,
-  preorder_items JSONB,       -- [{menu_item_id, qty}]
-  convenience_fee NUMERIC,
-  booking_fee NUMERIC,
+  preorder_items JSONB,          -- [{menu_item_id, qty}]
+  convenience_fee NUMERIC,       -- currently 12
+  booking_fee NUMERIC,           -- currently 2
   food_deposit NUMERIC,
   status TEXT CHECK (status IN (
     'pending_payment','paid','matching','runner_assigned',
@@ -223,29 +306,28 @@ bookings (
   created_at TIMESTAMPTZ
 )
 
--- Jobs (runner assignment)
 jobs (
   id UUID PK,
-  booking_id UUID FK→bookings,
-  runner_id UUID FK→users,
+  booking_id UUID → bookings,
+  runner_id UUID → users,
   accepted_at TIMESTAMPTZ,
   checked_in_at TIMESTAMPTZ,
   seated_at TIMESTAMPTZ,
   ordered_at TIMESTAMPTZ,
   receipt_photo_url TEXT,
+  handoff_token UUID,
   handoff_confirmed_at TIMESTAMPTZ,
-  payout_amount NUMERIC,
-  commission_amount NUMERIC,
+  payout_amount NUMERIC,         -- currently 10
+  commission_amount NUMERIC,     -- currently 4
   status TEXT CHECK (status IN (
     'available','accepted','checked_in','seated',
     'ordered','handoff_pending','completed','cancelled','disputed'
   ))
 )
 
--- Ledger (every money movement)
 transactions (
   id UUID PK,
-  job_id UUID FK→jobs,
+  job_id UUID → jobs,
   type TEXT CHECK (type IN (
     'diner_payment','escrow_hold','runner_payout',
     'platform_commission','deposit_hold','deposit_refund','refund'
@@ -256,308 +338,328 @@ transactions (
   created_at TIMESTAMPTZ
 )
 
--- Ratings
 ratings (
   id UUID PK,
-  job_id UUID FK→jobs,
-  from_user_id UUID FK→users,
-  to_user_id UUID FK→users,
+  job_id UUID → jobs,
+  from_user_id UUID → users,
+  to_user_id UUID → users,
   score INT CHECK (score BETWEEN 1 AND 5),
   comment TEXT,
   created_at TIMESTAMPTZ
 )
 ```
 
+### Status mapping used by the app
+
+| Moment | Booking status | Job status |
+|---|---|---|
+| Created | `pending_payment` | none |
+| Stripe payment confirmed | `matching` | `available` |
+| Runner accepts | `runner_assigned` | `accepted` |
+| Runner checks in | `runner_assigned` | `checked_in` |
+| Runner seated | `runner_assigned` | `seated` |
+| Receipt uploaded / food ordered | `runner_seated` | `ordered` |
+| Handoff confirmed | `completed` | `completed` |
+
+`paid`, `handoff_pending`, `cancelled`, and `disputed` exist in the schema and are unused by the current client.
+
+### Access rules that matter
+- Diners read their own bookings.
+- Runners can read bookings for `available` jobs and jobs assigned to them. This was added so job cards can show restaurant name, address, and party size.
+- `mark_booking_paid` is service-role only. The Flutter app cannot call it directly.
+- Receipts live in a private `receipts` bucket, path `{runner_id}/{job_id}.jpg`.
+
+### Migrations
+- `supabase/migrations/20261115103846_init_schema.sql` — tables, RLS, seed restaurants and menus
+- `supabase/migrations/20261216020000_rpcs_and_phase1.sql` — email, runner location, handoff token, receipts bucket, RPCs
+- `supabase/migrations/20261216120000_runner_booking_read.sql` — runners can read relevant bookings
+
 ---
 
-## API Design
+## Backend: RPCs and Edge Functions
 
-REST endpoints (Supabase RPCs or Edge Functions). All authenticated unless noted.
+### RPCs used by the app
+| RPC | Who | What it does |
+|---|---|---|
+| `create_booking` | Diner | Validates restaurant + menu, writes booking as `pending_payment` |
+| `accept_job` | Runner | Assigns runner, sets booking `runner_assigned`, stores distance |
+| `mark_checked_in` | Runner | Requires GPS within 250 m |
+| `mark_seated` | Runner | `checked_in` → `seated` |
+| `mark_food_ready` | Runner | Requires receipt path, `seated` → `ordered`, booking `runner_seated` |
+| `confirm_handoff` | Diner or runner | Completes job, records late minutes, writes pending payout rows |
+| `update_runner_location` | Runner | Saves last lat/lng |
+| `mark_booking_paid` | Edge Functions only | Sets booking `matching`, creates available job, writes `diner_payment` |
 
-### Auth
-- `POST /auth/otp/request` — send phone OTP *(public)*
-- `POST /auth/otp/verify` — verify OTP, return session
-- `POST /auth/runner/apply` — submit IC + selfie for verification
+### Edge Functions
+| Function | Purpose |
+|---|---|
+| `create-payment` | Creates a Stripe PaymentIntent, or a Checkout Session when `checkout: true` |
+| `confirm-payment` | Verifies PaymentIntent or Checkout Session, then calls `mark_booking_paid` |
+| `stripe-webhook` | Handles `payment_intent.succeeded` when `STRIPE_WEBHOOK_SECRET` is set |
 
-### Diners
-- `GET /restaurants` — list partner restaurants with queue estimates
-- `GET /restaurants/:id/menu` — menu items
-- `POST /bookings` — create booking + pre-order
-- `POST /bookings/:id/pay` — initiate payment (returns Billplz/Stripe URL)
-- `GET /bookings/:id` — booking status
-- `POST /bookings/:id/handoff` — submit QR handoff confirmation
-- `POST /bookings/:id/cancel` — cancel (refund rules apply)
-- `POST /ratings` — rate runner after completion
+Web payment return URL shape:
+`http://127.0.0.1:5173/#/diner/booking/{id}?session_id={CHECKOUT_SESSION_ID}`
 
-### Runners
-- `GET /jobs/available` — nearby available jobs
-- `POST /jobs/:id/accept` — accept job
-- `POST /jobs/:id/checkin` — GPS check-in at restaurant
-- `POST /jobs/:id/seated` — mark seated
-- `POST /jobs/:id/order` — upload receipt photo, mark ordered
-- `POST /jobs/:id/complete` — finalize after handoff
-- `GET /runner/earnings` — payout history
-- `POST /runner/deposit` — pay refundable deposit
-
-### Webhooks (Edge Functions)
-- `POST /webhooks/billplz` — payment success/failure callback
-- `POST /webhooks/stripe` — card payment callback
-
-### Admin
-- `GET /admin/disputes` — open disputes
-- `POST /admin/disputes/:id/resolve` — resolve
-- `POST /admin/restaurants` — onboard restaurant + consent record
-- `GET /admin/analytics` — jobs, revenue, queue times
+Local functions must be served, not deployed:
+```bash
+supabase functions serve --env-file .env
+```
 
 ---
 
 ## App Structure
 
-### Flutter project layout
 ```
-lib/
-├── main.dart
-├── core/
-│   ├── api_client.dart          # dio + retrofit setup
-│   ├── supabase_client.dart     # supabase_flutter init
-│   ├── auth_service.dart
-│   ├── payment_service.dart     # Billplz/Stripe helpers
-│   └── constants.dart
-├── models/
-│   ├── user.dart
-│   ├── restaurant.dart
-│   ├── booking.dart
-│   └── job.dart
-├── features/
-│   ├── auth/                    # OTP login, role selection
-│   ├── diner/
-│   │   ├── browse/              # restaurant list + queue estimate
-│   │   ├── booking/             # slot + menu + payment
-│   │   ├── tracking/            # live status + handoff QR
-│   │   └── history/
-│   ├── runner/
-│   │   ├── onboarding/          # IC + selfie + deposit
-│   │   ├── jobs/                # available + active job
-│   │   ├── checkin/             # GPS + timers
-│   │   └── earnings/
-│   └── shared/
-│       ├── ratings/
-│       └── profile/
-├── routing/
-│   └── app_router.dart          # go_router config
-└── widgets/
+q/
+├── lib/
+│   ├── main.dart
+│   ├── app_router.dart
+│   ├── supabase_config.dart
+│   ├── core/
+│   │   ├── theme.dart
+│   │   ├── ui.dart
+│   │   ├── session.dart
+│   │   ├── role_cache.dart
+│   │   ├── role_guard.dart
+│   │   └── location_service.dart
+│   └── features/
+│       ├── auth/
+│       │   ├── login_page.dart
+│       │   └── role_select_page.dart
+│       ├── diner/
+│       │   ├── browse_page.dart
+│       │   ├── activity_page.dart
+│       │   ├── diner_shell.dart
+│       │   ├── restaurant_page.dart
+│       │   └── booking_page.dart
+│       ├── runner/
+│       │   ├── jobs_page.dart
+│       │   ├── runner_shell.dart
+│       │   └── runner_active_job_page.dart
+│       └── shared/
+│           └── rating_page.dart
+├── supabase/
+│   ├── migrations/
+│   ├── functions/
+│   │   ├── create-payment/
+│   │   ├── confirm-payment/
+│   │   └── stripe-webhook/
+│   └── templates/magic_link.html
+├── web/
+├── macos/
+├── android/
+├── ios/
+└── .env                  # local only, gitignored
 ```
 
-**Role gating:** one app, two experiences. After login, route by `user.role` via `go_router` redirect. Runners must complete verification + deposit before seeing jobs.
+**Role gating:** after login, `go_router` sends diners to `/diner/browse` and runners to `/runner/jobs`. A diner cannot open runner routes, and a runner cannot open diner routes.
 
-### Supabase Edge Functions layout
-```
-supabase/
-├── functions/
-│   ├── billplz-webhook/         # payment success/failure
-│   │   └── index.ts
-│   ├── stripe-webhook/
-│   │   └── index.ts
-│   ├── validate-handoff/        # QR + GPS + receipt check
-│   │   └── index.ts
-│   └── calculate-payout/        # commission split
-│       └── index.ts
-└── migrations/
-    └── 0001_init.sql
-```
+**Current routes**
+- `/login`
+- `/role-select`
+- `/diner/browse`
+- `/diner/activity`
+- `/diner/profile`
+- `/diner/restaurant/:id`
+- `/diner/booking/:id`
+- `/runner/jobs`
+- `/runner/profile`
+- `/runner/active/:jobId`
+- `/rate/:jobId`
 
 ---
 
-## Payments & Escrow
+## Payments
 
-### Flow
-1. Diner pays **convenience fee + booking fee + food deposit** via Billplz/Stripe.
-2. Platform holds **food deposit** in escrow (not captured until handoff).
-3. On successful handoff:
-   - Food deposit → released to restaurant (or runner pays restaurant directly and is reimbursed — pick one; reimbursing runner is simpler for MVP).
-   - Convenience fee → split: runner payout + platform commission.
-4. On cancellation/dispute → refund per policy.
+### Current flow
+1. Diner creates a booking.
+2. App calls `create-payment`.
+3. Web opens Stripe Checkout. Native presents the Stripe Payment Sheet.
+4. App calls `confirm-payment` with the Checkout Session or PaymentIntent.
+5. Function verifies Stripe, then `mark_booking_paid` creates the runner job.
 
-### MVP shortcut
-For the first 200 jobs, **don't build escrow**. Use:
-- Diner pays into your account (Billplz).
-- Runner pays restaurant out of pocket, uploads receipt.
-- You manually transfer runner payout + reimbursements daily.
-- Track everything in the `transactions` table.
+### What is charged today
+`convenience_fee + booking_fee + food_deposit` in MYR.
 
-This lets you validate the model without payment-engineering overhead.
+### What is not built
+- Billplz / FPX / DuitNow
+- True escrow: food deposit is charged, not held separately
+- Restaurant settlement
+- Runner reimbursement for paying the restaurant
+- Instant e-wallet payout
+- Deposit collection or refund
+- Refunds and cancellation
 
-### Runner deposit
-- RM50 held via payment provider (authorization hold) or collected and tracked in ledger.
-- Refunded on: 10 completed jobs OR account closure with no open disputes.
-- Forfeited on: no-show after accepting a job, fraud, or repeated disputes.
-
-### Billplz integration (Edge Function)
-```
-Diner → POST /bookings/:id/pay
-  → Edge Function creates Billplz bill
-  → returns bill URL
-Diner pays on Billplz
-  → Billplz POSTs to /webhooks/billplz
-  → Edge Function verifies signature, marks booking 'paid'
-  → Realtime pushes status to Flutter app
-```
+### Original MVP payment shortcut, still relevant
+For the first live jobs, keep money movement simple:
+- Diner pays the platform
+- Runner pays the restaurant and uploads a receipt
+- Platform pays the runner from a manual ledger
+- `transactions` records every movement
 
 ---
 
 ## Trust & Safety
 
-| Risk | Mitigation |
-|---|---|
-| Fake runners / fraud | IC verification + selfie match + deposit |
-| Runner no-show | Deposit forfeiture + rating penalty + job reassignment |
-| Diner no-show | Food deposit forfeited after 10-min handoff window |
-| Table scalping accusation | Written restaurant consent per venue; in-app disclosure |
-| Fake receipt photos | Require timestamp + GPS match + restaurant name visible |
-| Disputes | Photo proof + QR scan + GPS log = auto-resolve; manual fallback |
-| Harassment / safety | In-app reporting, block list, emergency contact |
+| Risk | Intended mitigation | Current app |
+|---|---|---|
+| Fake runners | IC + selfie + deposit | IC number can be saved. Selfie and real deposit are missing. Jobs are not gated. |
+| Runner no-show | Deposit forfeiture, rating, reassignment | Not implemented |
+| Diner late | 10-minute handoff window | Late minutes recorded. RM1 added to runner payout. Food deposit is not forfeited. |
+| Table scalping | Written restaurant consent | Seed data sets `proxy_queuing_allowed = true`. No consent records. |
+| Fake receipts | Photo + GPS + restaurant name | Photo required. No OCR or GPS stamp on the image. |
+| Disputes | Photo + QR + GPS, then manual review | No dispute flow |
+| Harassment | Report / block | Not implemented |
 
-**Handoff rule:** Diner must arrive within **10 minutes** of runner being seated. After that, the runner may eat/pack the food and the diner forfeits the deposit.
+**Handoff rule to keep or change:** diner should arrive within 10 minutes of the runner ordering. The current code measures lateness from `ordered_at`, not from seated time.
 
 ---
 
 ## Restaurant Partnerships
 
-**This is the make-or-break of the business. Do not launch without consent.**
+This is still the make-or-break of the business. Do not launch without consent.
 
-### Pitch to restaurants
-> "We send you pre-paid, pre-ordered diners during peak hours. Your kitchen starts cooking the moment our runner sits — no waiting for the diner to decide. Faster turnover, guaranteed covers, zero no-shows. We also give you free queue analytics."
+### Pitch
+> We send you pre-paid, pre-ordered diners during peak hours. The kitchen can start when our runner sits. Faster turnover, guaranteed covers, fewer no-shows.
 
-### What to get in writing (one-pager per restaurant)
-- Permission for proxy queuing at your venue.
-- Agreement that pre-orders are accepted via the app.
-- Handoff window (default 10 min) acknowledged.
-- Optional: revenue share or featured placement terms.
+### What to get in writing
+- Permission for proxy queuing
+- Agreement that pre-orders from the app are accepted
+- Handoff window, default 10 minutes
+- Optional revenue share or featured placement
 
 ### Onboarding checklist per restaurant
 - [ ] Consent form signed
-- [ ] Menu + prices imported
-- [ ] Queue estimate baseline recorded
-- [ ] Staff briefed on Table Relay handoff process
-- [ ] QR table-tent (optional) placed
+- [ ] Menu and prices imported
+- [ ] Queue baseline recorded
+- [ ] Staff briefed on handoff
+- [ ] Optional table-tent QR
+
+Current seed restaurants are placeholders for local testing. They are not signed partners.
 
 ---
 
-## MVP Scope (Phase 1)
+## Phase 1 Scope vs Built
 
-**Goal:** Prove the handoff works for 200 jobs in one dense zone.
+**Goal:** prove the handoff works.
 
-### Build
-- [ ] Phone OTP auth (diner + runner roles) — Supabase Auth
-- [ ] Restaurant list (hardcoded 2–3 partners)
-- [ ] Menu display + pre-order selection
-- [ ] Booking creation + payment (Billplz)
-- [ ] Runner onboarding (IC upload + deposit)
-- [ ] Job board + accept
-- [ ] GPS check-in + status timers (geolocator)
-- [ ] Receipt photo upload (image_picker)
-- [ ] QR handoff confirmation (mobile_scanner)
-- [ ] Manual payout ledger (admin dashboard)
-- [ ] Ratings (1–5)
-- [ ] Basic admin: disputes, payouts, restaurant management
+| Phase 1 item | Current state |
+|---|---|
+| Auth with diner + runner roles | Built with **email OTP** |
+| Phone OTP | Not built |
+| Restaurant list | Built with 3 seeded restaurants |
+| Live queue estimate | Static average only |
+| Slot picker | Not built. Booking is now + 1 hour. |
+| Menu + pre-order | Built |
+| Booking creation | Built |
+| Payment | Built with **Stripe test**, not Billplz |
+| Runner onboarding | Partial: IC number + deposit marked held |
+| Job board + accept | Built |
+| Nearby job matching | Location is captured. Jobs are not filtered by distance. |
+| GPS check-in | Built, 250 m |
+| Receipt photo | Built |
+| QR handoff | Built, plus paste-code fallback for web |
+| Ratings | Built |
+| Manual payout ledger | Transaction rows only. No admin UI. Payouts stay pending. |
+| Admin: disputes, payouts, restaurants | Not built |
 
-### Skip for MVP
-- Escrow automation (manual ledger)
-- In-app chat (use WhatsApp deeplink)
-- Push notifications (SMS/WhatsApp fallback — add FCM in Phase 2)
-- Analytics dashboard for restaurants (export CSV manually)
+### Still skipped on purpose
+- Automated escrow
+- In-app chat
+- Push notifications
+- Restaurant analytics dashboard
 - Multi-city support
 
 ---
 
-## Manual MVP First
+## Open Product Questions
 
-**Before writing a line of code**, run 20–50 jobs manually:
+Use these before the next build. The current app made temporary choices.
 
-1. Create a WhatsApp group for runners in one mall area.
-2. Create a Google Form for diners to book + pre-order.
-3. Collect payment via DuitNow transfer.
-4. Dispatch runners manually via WhatsApp.
-5. Track handoffs in a Google Sheet.
-6. Pay runners manually at end of day.
-
-**What you'll learn:**
-- Real queue times per restaurant per hour.
-- How often runners no-show.
-- How often diners are late.
-- Which restaurants actually cooperate.
-- What the handoff friction really is.
-
-Only build the app after you've done this 50+ times. Most of the app requirements will change based on what you learn.
+1. **When does the diner book?** Now-only, or real date/time slots?
+2. **Is the product “skip the current queue” or “reserve a later table”?** The original idea included relay slots. The app currently books immediately.
+3. **Who pays the restaurant?** Platform settlement, or runner pays and is reimbursed?
+4. **What happens if the diner is late?** Extra runner payout, food deposit forfeit, both, or a grace window?
+5. **Should runners be blocked until IC, selfie, and deposit are done?**
+6. **Should jobs be limited to nearby runners?** Accept currently records distance and still allows the job.
+7. **Is email OTP enough for Malaysia launch, or is phone OTP required?**
+8. **Stripe, Billplz, or both at launch?**
+9. **Should food be prepaid in full, or is a smaller deposit enough?**
+10. **Does the runner stay until handoff, or can they leave after ordering?**
+11. **What does the restaurant staff need to see?** Name, order, runner, diner arrival time?
+12. **Manual MVP first, or keep improving this prototype?** The original plan was 20–50 WhatsApp jobs before relying on the app.
+13. **Launch zone:** Mid Valley, Bangsar, PJ, or another cluster?
+14. **Grab-like UI:** keep this direction, or simplify further for first field tests?
 
 ---
 
 ## Roadmap
 
-### Phase 0 — Manual validation (Weeks 1–4)
-- 50 manual jobs in one zone
-- 2–3 restaurant consent forms signed
-- 10–15 runners recruited
-- Document all friction points
+### Phase 0 — Manual validation
+- 20–50 real jobs in one zone
+- 2–3 restaurant consent forms
+- 10–15 runners
+- Write down every friction point
 
-### Phase 1 — MVP app (Weeks 5–12)
-- Flutter app (diner + runner)
-- Supabase backend (DB + Auth + Realtime + Edge Functions)
-- Billplz payments (manual payout)
-- Launch in one zone
+### Phase 1 — Local MVP, current stage
+- Flutter diner + runner app
+- Supabase backend
+- Stripe test payments
+- Local web run
+- Remaining Phase 1 work: phone OTP, Billplz, real runner verification, admin ledger, device GPS/camera/QR field test
 
-### Phase 2 — Automation (Weeks 13–20)
-- Automated escrow + instant payouts
-- FCM push notifications
-- Restaurant analytics dashboard
-- Dispute auto-resolution
+### Phase 2 — Automation
+- Escrow and payouts
+- Push notifications
+- Restaurant dashboard
+- Dispute handling
 
-### Phase 3 — Expansion (Weeks 21+)
-- Second zone / second city
+### Phase 3 — Expansion
+- Second zone
 - Restaurant self-serve onboarding
-- Featured placement revenue
-- Loyalty program for diners
+- Featured placement
+- Diner loyalty
 
 ---
 
 ## Launch Plan
 
-### Zone selection criteria
-- 3+ queue-heavy restaurants within 5-min walk
-- High foot traffic mall or street cluster
-- Accessible by public transport (runners + diners)
+### Zone criteria
+- 3+ queue-heavy restaurants close together
+- High foot traffic
+- Public transport access
 - At least one restaurant willing to sign consent
 
 ### Launch checklist
 - [ ] 3 restaurant consent forms signed
-- [ ] 10–15 runners verified + deposited
-- [ ] Menu data imported for all partners
-- [ ] Payment flow tested end-to-end
-- [ ] QR handoff tested 10× in real conditions
-- [ ] Admin dashboard live for disputes/payouts
-- [ ] WhatsApp support line active
-- [ ] Launch promo: first booking free (absorb cost)
+- [ ] 10–15 runners verified and deposited
+- [ ] Real menu data imported
+- [ ] Payment flow tested end-to-end on a phone
+- [ ] QR handoff tested in the restaurant
+- [ ] Admin view for disputes and payouts
+- [ ] WhatsApp support line
+- [ ] Launch promo decided
 
-### Success criteria for Phase 1
+### Phase 1 success criteria
 - 200 completed jobs
-- <5% dispute rate
-- <10% runner no-show rate
-- >4.0 avg rating both sides
-- At least 1 restaurant renews consent for Phase 2
+- Dispute rate under 5%
+- Runner no-show rate under 10%
+- Average rating above 4.0 on both sides
+- At least 1 restaurant renews for Phase 2
 
 ---
 
 ## Legal & Compliance (Malaysia)
 
-> ⚠️ Not legal advice. Consult a Malaysian lawyer before launch.
+> Not legal advice. Consult a Malaysian lawyer before launch.
 
-- **Business registration:** SSM (Sdn Bhd or Enterprise).
-- **Payments:** If handling money for others, may need to operate under a payment provider's license or use a licensed provider (Billplz, iPayment, Stripe) as merchant of record. Do not hold funds in your own account at scale without legal review.
-- **Runner classification:** Treat runners as independent contractors, not employees. Clear T&Cs needed.
-- **PDPA (Personal Data Protection Act):** IC numbers and selfies are sensitive. Get explicit consent, encrypt at rest, define retention policy.
-- **Restaurant consent:** Written agreement per venue is essential to avoid table-scalping claims.
-- **Food safety:** You're not preparing food — the restaurant is. But clarify liability if a pre-order goes wrong.
-- **Consumer protection:** Clear refund policy, dispute process, and contact info required.
+- **Business registration:** SSM
+- **Payments:** use a licensed provider. Do not hold customer funds at scale without review.
+- **Runners:** independent contractors, with clear terms
+- **PDPA:** IC numbers and selfies need consent, retention rules, and careful storage
+- **Restaurant consent:** written agreement per venue
+- **Food issues:** restaurant prepares the food; liability still needs to be clear
+- **Consumer protection:** refund policy, dispute process, contact details
 
 ---
 
@@ -565,143 +667,150 @@ Only build the app after you've done this 50+ times. Most of the app requirement
 
 | Risk | Severity | Mitigation |
 |---|---|---|
-| Restaurant revokes consent | High | Get written consent; make yourself valuable (analytics, guaranteed covers); 3+ restaurants per zone |
-| Runners no-show at peak | High | Deposit forfeiture + rating penalty + backup runner pool |
-| Diners late → food wasted | Medium | 10-min handoff window + deposit forfeiture |
-| Payment/escrow complexity | Medium | Manual ledger for MVP; automate in Phase 2 |
-| Regulatory (payments) | Medium | Use licensed provider as merchant of record |
-| Low density → no liquidity | High | Launch in one dense zone only; don't expand until 200 jobs |
-| Copycat competitors | Low | Restaurant relationships + runner loyalty are the moat |
+| Restaurant revokes consent | High | Written consent; 3+ restaurants per zone |
+| Runners no-show at peak | High | Deposit, rating penalty, backup pool |
+| Diners late and food wasted | Medium | 10-minute window and a clear forfeit rule |
+| Payment complexity | Medium | Manual ledger first |
+| Regulatory payments issue | Medium | Licensed provider as merchant of record |
+| Low density | High | One dense zone until 200 jobs |
+| Prototype mistaken for launch product | High | Treat current app as a local proof of the handoff |
 
 ---
 
 ## Metrics to Track
 
 **Liquidity**
-- Jobs posted vs jobs completed (fill rate)
-- Avg time to match a runner
-- Runner utilization rate
+- Jobs posted vs completed
+- Time to match a runner
+- Runner utilization
 
 **Quality**
-- Dispute rate per 100 jobs
+- Dispute rate
 - Runner no-show rate
-- Diner late rate (>10 min)
-- Avg rating (diner→runner, runner→diner)
+- Diner late rate
+- Average rating both ways
 
 **Unit economics**
 - Revenue per job
-- Cost per acquisition (diner + runner)
 - Runner payout per hour
-- Restaurant retention rate
+- Payment fees per job
+- Restaurant retention
 
 **Growth**
-- New diners/week
+- New diners / runners per week
 - Repeat booking rate
-- New runners/week
 - Restaurants onboarded
 
 ---
 
-## Getting Started (Dev)
+## Getting Started (Local Dev)
 
 ### Prerequisites
-- Flutter SDK 3.x
-- Supabase account + Supabase CLI
-- Billplz account (sandbox for dev)
-- Google Maps API key
-- Firebase project (for FCM, Phase 2)
+- Flutter SDK with Dart 3.14+
+- Docker Desktop running
+- Supabase CLI
+- Stripe test keys
+- Google Maps key if you want the runner map to render
 
-### Setup
+### 1. Environment
+Create `q/.env`. Do not commit it.
+
+```
+SUPABASE_URL=http://127.0.0.1:54321
+SUPABASE_ANON_KEY=<local publishable or anon key>
+GOOGLE_MAPS_API_KEY=<optional for local web>
+STRIPE_SECRET_KEY=sk_test_...
+STRIPE_PUBLISHABLE_KEY=pk_test_...
+STRIPE_WEBHOOK_SECRET=whsec_...   # optional locally
+```
+
+Get local Supabase keys with:
 ```bash
-# Clone
-git clone https://github.com/yourorg/table-relay.git
-cd table-relay
+cd /Users/karth1kkk/Documents/Q/q
+supabase status -o env
+```
 
-# Flutter
-flutter pub get
+Use `PUBLISHABLE_KEY` or `ANON_KEY` for `SUPABASE_ANON_KEY`.
 
-# Supabase (local)
-supabase init
+### 2. Start backend
+```bash
+cd /Users/karth1kkk/Documents/Q/q
 supabase start
-supabase db push
-
-# Run Edge Functions locally
-supabase functions serve
-
-# Run app
-flutter run
+supabase db reset
+supabase functions serve --env-file .env
 ```
 
-### Environment variables
-```
-# Flutter (dart-define or .env via flutter_dotenv)
-SUPABASE_URL=
-SUPABASE_ANON_KEY=
-GOOGLE_MAPS_API_KEY=
-BILLPLZ_API_URL=
+`supabase functions deploy` talks to a hosted project and needs `supabase login`. Local work uses `functions serve`.
 
-# Supabase Edge Functions (secrets)
-supabase secrets set BILLPLZ_API_KEY=...
-supabase secrets set BILLPLZ_COLLECTION_ID=...
-supabase secrets set BILLPLZ_SIGNATURE_KEY=...
-```
-
-### Run tests
+### 3. Run the app locally
+Work from the Flutter project folder:
 ```bash
+cd /Users/karth1kkk/Documents/Q/q
+flutter pub get
+flutter run -d chrome --web-hostname=127.0.0.1 --web-port=5173
+```
+
+Open [http://127.0.0.1:5173](http://127.0.0.1:5173).
+
+macOS is also available:
+```bash
+flutter run -d macos
+```
+
+### 4. Read the OTP email
+Local Auth does not send real email. Open [http://127.0.0.1:54324](http://127.0.0.1:54324) and copy the 6-digit code.
+
+### 5. Test payment
+Use Stripe test card `4242 4242 4242 4242`, any future expiry, any CVC.
+
+On web, Stripe Payment Sheet is unavailable. The app uses Checkout and returns to the booking page.
+
+### 6. Useful URLs
+| Service | URL |
+|---|---|
+| App | http://127.0.0.1:5173 |
+| Supabase API | http://127.0.0.1:54321 |
+| Studio | http://127.0.0.1:54323 |
+| Mailpit | http://127.0.0.1:54324 |
+
+### 7. Tests and checks
+```bash
+flutter analyze
 flutter test
 ```
 
-### Deploy
-- Mobile: `flutter build apk` / `flutter build ipa` → Play Store / App Store
-- Backend: `supabase db push` (migrations) + `supabase functions deploy` (Edge Functions)
-- Admin: Next.js on Vercel
+Current automated test: `RoleCache` stores and clears the active role.
 
-### Useful commands
-```bash
-# Generate freezed/json models
-dart run build_runner build --delete-conflicting-outputs
-
-# Watch Edge Function logs
-supabase functions logs billplz-webhook
-
-# Reset local DB
-supabase db reset
-```
+### Local field-test notes
+- Runner check-in needs GPS within 250 m of the seeded restaurant coordinates.
+- Browser location permission must be allowed.
+- Receipt upload uses the gallery picker on web.
+- Handoff can be completed by pasting the runner code if QR scan is unavailable.
+- Chrome Stripe initialization may log a plugin warning. Checkout still works.
 
 ---
 
-## Contributing
+## Manual MVP First
 
-This is a solo-founder project. If you're building it yourself:
-1. Start with [Manual MVP](#manual-mvp-first) — do NOT skip this.
-2. Build only what Phase 1 requires.
-3. Ship to real users in one zone before adding features.
-4. Talk to every runner and every diner for the first 100 jobs.
+The original advice still stands if the idea is not yet proven in a real queue:
 
----
+1. WhatsApp group for runners in one mall area
+2. Google Form for diner booking and pre-order
+3. DuitNow payment
+4. Manual runner dispatch
+5. Google Sheet for handoffs
+6. Manual runner payout at end of day
 
-## License
-
-MIT (or your choice).
-
----
-
-## Contact
-
-Built by [your name] — [your email] — [your phone]
-
-**Remember:** The app is the easy part. Restaurant consent, runner reliability, and dense-zone liquidity are the real business.
+That test answers queue times, no-shows, diner lateness, restaurant cooperation, and handoff friction. The current app can support those tests, and it does not replace them.
 
 ---
 
-**What's in this version (Flutter + JS backend):**
+## Contributing / Next Work
 
-- **Frontend**: Flutter 3.x with Riverpod, go_router, dio + retrofit, `supabase_flutter`, `google_maps_flutter`, `mobile_scanner`, `geolocator`, `image_picker`, `firebase_messaging`.
-- **Backend**: **Supabase** — PostgreSQL + Auth + Realtime + Storage + **Edge Functions in TypeScript/JavaScript** (running on Deno). No separate Node server needed for MVP.
-- **Server logic** lives in `supabase/functions/` — Billplz webhook, Stripe webhook, handoff validation, payout calculation — all written in TypeScript.
-- **App structure** is back to the Flutter `lib/features/...` layout, plus a `supabase/functions/` folder for the JS backend.
-- **Getting Started** uses `flutter pub get`, `supabase start`, `supabase functions serve`, `flutter run`.
-- **Env vars** split into Flutter-side (`--dart-define` or `flutter_dotenv`) and Supabase secrets (`supabase secrets set`).
-- A note on **when to add a Node.js API later** if Edge Functions aren't enough — the data model and API contract don't change.
+This is a solo-founder project. Before adding more features:
+1. Decide the open product questions above.
+2. Keep Flutter + Supabase unless the idea changes.
+3. Finish only the Phase 1 gaps that the chosen idea needs.
+4. Test the handoff in one real restaurant cluster.
 
-This is the version to save as `README.md`.
+**Remember:** restaurant consent, runner reliability, and dense-zone liquidity matter more than extra screens.

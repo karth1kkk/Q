@@ -4,6 +4,8 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'core/role_cache.dart';
 import 'core/session.dart';
+import 'core/profile.dart';
+import 'features/account/personal_details_page.dart';
 import 'features/auth/login_page.dart';
 import 'features/auth/role_select_page.dart';
 import 'features/diner/activity_page.dart';
@@ -43,6 +45,13 @@ final appRouter = GoRouter(
     if (role == 'admin' && path != '/ops') {
       return '/ops';
     }
+    if (role != 'admin' && ProfileCache.needsSetup && path != '/profile-setup') {
+      return '/profile-setup';
+    }
+    if (path == '/profile-setup' && !ProfileCache.needsSetup) {
+      if (role == 'admin') return '/ops';
+      return role == 'runner' ? '/runner/jobs' : '/diner/browse';
+    }
     if (role != 'admin' && path.startsWith('/ops')) {
       return role == 'runner' ? '/runner/jobs' : '/diner/browse';
     }
@@ -64,6 +73,20 @@ final appRouter = GoRouter(
     GoRoute(path: '/login', builder: (_, _) => const LoginPage()),
     GoRoute(path: '/ops', builder: (_, _) => const OpsPage()),
     GoRoute(path: '/role-select', builder: (_, _) => const RoleSelectPage()),
+    GoRoute(
+      path: '/profile-setup',
+      builder: (_, _) => const PersonalDetailsPage(setup: true),
+    ),
+    GoRoute(
+      path: '/diner/profile/details',
+      parentNavigatorKey: _rootNavigatorKey,
+      builder: (_, _) => const PersonalDetailsPage(),
+    ),
+    GoRoute(
+      path: '/runner/profile/details',
+      parentNavigatorKey: _rootNavigatorKey,
+      builder: (_, _) => const PersonalDetailsPage(),
+    ),
     ShellRoute(
       builder: (context, state, child) => DinerShell(child: child),
       routes: [

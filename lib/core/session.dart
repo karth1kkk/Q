@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'auth_flow.dart';
+import 'profile.dart';
 import 'role_cache.dart';
 
 class SessionController extends ChangeNotifier {
@@ -14,6 +15,7 @@ class SessionController extends ChangeNotifier {
     Supabase.instance.client.auth.onAuthStateChange.listen((data) async {
       if (data.event == AuthChangeEvent.signedOut) {
         RoleCache.clear();
+        ProfileCache.clear();
         await PendingLoginRole.clear();
         ready = true;
         notifyListeners();
@@ -27,6 +29,7 @@ class SessionController extends ChangeNotifier {
     final user = Supabase.instance.client.auth.currentUser;
     if (user == null) {
       RoleCache.clear();
+      ProfileCache.clear();
       ready = true;
       notifyListeners();
       return;
@@ -51,7 +54,7 @@ class SessionController extends ChangeNotifier {
   Future<void> _readRole(String userId) async {
     final row = await Supabase.instance.client
         .from('users')
-        .select('role')
+        .select('role, name, phone, email')
         .eq('id', userId)
         .maybeSingle();
     final role = row?['role'] as String?;
@@ -59,11 +62,25 @@ class SessionController extends ChangeNotifier {
       final assigned = await AuthFlow.finishAfterSignIn();
       if (assigned == null) {
         RoleCache.clear();
+        ProfileCache.clear();
+      } else {
+        await ProfileService.load();
       }
     } else {
       RoleCache.set(role);
       await PendingLoginRole.clear();
+      await ProfileService.load();
     }
+  }
+
+  Future<void> refreshProfile() async {
+    await ProfileService.load();
+    notifyListeners();
+  }
+
+  Future<void> skipProfileSetup() async {
+    await ProfileService.rememberSkip();
+    notifyListeners();
   }
 }
 

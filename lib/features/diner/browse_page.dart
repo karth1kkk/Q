@@ -3,6 +3,8 @@ import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../core/errors.dart';
+import '../../core/profile.dart';
+import '../../core/session.dart';
 import '../../core/test_location.dart';
 import '../../core/theme.dart';
 import '../../core/ui.dart';
@@ -38,7 +40,6 @@ class _DinerBrowsePageState extends State<DinerBrowsePage> {
 
   @override
   Widget build(BuildContext context) {
-    final email = Supabase.instance.client.auth.currentUser?.email ?? 'there';
     return Scaffold(
       backgroundColor: AppTheme.bgGray,
       body: PhoneShell(
@@ -69,13 +70,18 @@ class _DinerBrowsePageState extends State<DinerBrowsePage> {
                         ],
                       ),
                       const SizedBox(height: 16),
-                      Text(
-                        'Hi, ${email.split('@').first}',
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 26,
-                          fontWeight: FontWeight.w800,
-                        ),
+                      ListenableBuilder(
+                        listenable: sessionController,
+                        builder: (context, _) {
+                          return Text(
+                            'Hi, ${ProfileCache.displayName}',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 26,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          );
+                        },
                       ),
                       const SizedBox(height: 4),
                       const Text(

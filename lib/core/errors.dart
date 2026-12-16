@@ -59,6 +59,12 @@ String _postgrestMessage(PostgrestException error) {
   if (code == 'PGRST116') {
     return 'That record could not be found.';
   }
+  if (code == '23505' || message.toLowerCase().contains('duplicate')) {
+    if (message.toLowerCase().contains('phone')) {
+      return 'That mobile number is already used by another account.';
+    }
+    return 'That detail is already used by another account.';
+  }
   if (code == 'PGRST301' || message.toLowerCase().contains('jwt')) {
     return 'Your session expired. Sign in again.';
   }

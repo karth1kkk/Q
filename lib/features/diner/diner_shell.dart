@@ -1,10 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 
-import '../../core/role_cache.dart';
 import '../../core/theme.dart';
-import '../../core/ui.dart';
+import '../account/account_page.dart';
 
 class DinerShell extends StatelessWidget {
   final Widget child;
@@ -44,59 +42,5 @@ class DinerProfilePage extends StatelessWidget {
   const DinerProfilePage({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    final email = Supabase.instance.client.auth.currentUser?.email ?? 'Diner';
-    return Scaffold(
-      backgroundColor: AppTheme.bgGray,
-      appBar: AppBar(title: const Text('Account')),
-      body: PhoneShell(
-        child: ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            SurfaceCard(
-              child: Row(
-                children: [
-                  const CircleAvatar(
-                    radius: 28,
-                    backgroundColor: AppTheme.lightGreen,
-                    child: Icon(Icons.person, color: AppTheme.primaryGreen),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(email, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
-                        const Text('Diner · Queue Relay and Pre-order Relay', style: TextStyle(color: AppTheme.textGray)),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 16),
-            SurfaceCard(
-              onTap: () => context.go('/diner/activity'),
-              child: const Row(
-                children: [
-                  Icon(Icons.receipt_long, color: AppTheme.primaryGreen),
-                  SizedBox(width: 12),
-                  Expanded(child: Text('My relays', style: TextStyle(fontWeight: FontWeight.w700))),
-                  Icon(Icons.chevron_right, color: AppTheme.textGray),
-                ],
-              ),
-            ),
-            const SizedBox(height: 24),
-            OutlinedButton(
-              onPressed: () async {
-                RoleCache.clear();
-                await Supabase.instance.client.auth.signOut();
-              },
-              child: const Text('Sign out'),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => const AccountPage();
 }

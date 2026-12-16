@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../core/errors.dart';
+import '../../core/profile.dart';
 import '../../core/role_cache.dart';
 import '../../core/session.dart';
 import '../../core/theme.dart';
@@ -24,12 +25,12 @@ class _RoleSelectPageState extends State<RoleSelectPage> {
       final user = Supabase.instance.client.auth.currentUser;
       if (user == null) throw Exception('Not logged in');
 
-      final metadata = user.userMetadata ?? const <String, dynamic>{};
+      final google = googleProfileFromUser(user);
       await Supabase.instance.client.from('users').upsert({
         'id': user.id,
         'email': user.email,
-        'phone': user.phone,
-        'name': metadata['full_name'] ?? metadata['name'],
+        'phone': normalizeMalaysianPhone(google.phone ?? user.phone ?? ''),
+        'name': google.name,
         'role': role,
       });
 

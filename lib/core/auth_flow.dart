@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'profile.dart';
 import 'role_cache.dart';
 
 class PendingLoginRole {
@@ -113,14 +114,14 @@ class AuthFlow {
       return null;
     }
 
-    final metadata = user.userMetadata ?? const <String, dynamic>{};
-    final name = (metadata['full_name'] ?? metadata['name']) as String?;
+    final google = googleProfileFromUser(user);
+    final phone = normalizeMalaysianPhone(google.phone ?? user.phone ?? '');
 
     await Supabase.instance.client.from('users').upsert({
       'id': user.id,
       'email': user.email,
-      'phone': user.phone,
-      'name': name,
+      'phone': phone,
+      'name': google.name,
       'role': role,
     });
 

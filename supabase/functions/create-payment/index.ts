@@ -55,14 +55,35 @@ Deno.serve(async (req) => {
       (Number(booking.convenience_fee) + Number(booking.booking_fee) + Number(booking.food_deposit)) * 100,
     );
 
+    const admin = createClient(
+      Deno.env.get("SUPABASE_URL")!,
+      Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
+    );
+
+    const { data: openAttempt } = await admin
+      .from("payment_attempts")
+      .select("id, checkout_session_id, payment_intent_id, amount_sen, status")
+      .eq("booking_id", booking.id)
+      .eq("status", "open")
+      .maybeSingle();
+
     if (checkout) {
       if (!successUrl || !cancelUrl) {
         return json({ error: "successUrl and cancelUrl are required for checkout" }, 400);
       }
+
+      if (openAttempt?.checkout_session_id && openAttempt.amount_sen === amount) {
+        const existing = await stripe.checkout.sessions.retrieve(openAttempt.checkout_session_id);
+        if (existing.status === "open" && existing.url) {
+          return json({ checkoutUrl: existing.url, sessionId: existing.id, amount });
+        }
+      }
+
       const session = await stripe.checkout.sessions.create({
         mode: "payment",
         success_url: successUrl,
         cancel_url: cancelUrl,
+        client_reference_id: booking.id,
         metadata: { booking_id: booking.id, diner_id: booking.diner_id },
         payment_intent_data: {
           metadata: { booking_id: booking.id, diner_id: booking.diner_id },
@@ -77,8 +98,29 @@ Deno.serve(async (req) => {
             },
           },
         ],
+      }, { idempotencyKey: `checkout_${booking.id}_${amount}` });
+
+      const { error: attemptError } = await admin.rpc("record_payment_attempt", {
+        p_booking_id: booking.id,
+        p_amount_sen: amount,
+        p_checkout_session_id: session.id,
+        p_payment_intent_id: typeof session.payment_intent === "string" ? session.payment_intent : null,
       });
+      if (attemptError) {
+        return json({ error: attemptError.message }, 500);
+      }
       return json({ checkoutUrl: session.url, sessionId: session.id, amount });
+    }
+
+    if (openAttempt?.payment_intent_id && openAttempt.amount_sen === amount) {
+      const existingIntent = await stripe.paymentIntents.retrieve(openAttempt.payment_intent_id);
+      if (existingIntent.status !== "canceled" && existingIntent.client_secret) {
+        return json({
+          clientSecret: existingIntent.client_secret,
+          paymentIntentId: existingIntent.id,
+          amount,
+        });
+      }
     }
 
     const paymentIntent = await stripe.paymentIntents.create({
@@ -86,7 +128,16 @@ Deno.serve(async (req) => {
       currency: "myr",
       automatic_payment_methods: { enabled: true },
       metadata: { booking_id: booking.id, diner_id: booking.diner_id },
+    }, { idempotencyKey: `intent_${booking.id}_${amount}` });
+
+    const { error: attemptError } = await admin.rpc("record_payment_attempt", {
+      p_booking_id: booking.id,
+      p_amount_sen: amount,
+      p_payment_intent_id: paymentIntent.id,
     });
+    if (attemptError) {
+      return json({ error: attemptError.message }, 500);
+    }
 
     return json({
       clientSecret: paymentIntent.client_secret,

@@ -33,7 +33,7 @@ class _RatingPageState extends State<RatingPage> {
     });
     try {
       final job = await Supabase.instance.client
-          .from('jobs')
+          .from('jobs_client')
           .select('runner_id, bookings(diner_id)')
           .eq('id', widget.jobId)
           .single();

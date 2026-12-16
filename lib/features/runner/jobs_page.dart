@@ -40,17 +40,22 @@ class _RunnerJobsPageState extends State<RunnerJobsPage> {
     final client = Supabase.instance.client;
     final uid = client.auth.currentUser!.id;
     final available = await client
-        .from('jobs')
-        .select('*, bookings(restaurant_id, party_size, restaurants(name, lat, lng, address))')
+        .from('jobs_client')
+        .select(
+          'id, booking_id, status, payout_amount, quoted_payout, service_type, bookings(restaurant_id, party_size, service_type, restaurants(name, lat, lng, address, match_radius_m, avg_queue_minutes))',
+        )
         .eq('status', 'available')
         .order('id');
     final active = await client
-        .from('jobs')
-        .select('*, bookings(restaurant_id, party_size, restaurants(name, lat, lng, address))')
+        .from('jobs_client')
+        .select(
+          'id, booking_id, status, payout_amount, quoted_payout, service_type, accepted_at, bookings(restaurant_id, party_size, service_type, restaurants(name, lat, lng, address, match_radius_m, avg_queue_minutes))',
+        )
         .eq('runner_id', uid)
         .neq('status', 'completed')
         .neq('status', 'cancelled')
         .order('accepted_at', ascending: false);
+
     return _RunnerJobsData(
       available: List<Map<String, dynamic>>.from(available),
       active: List<Map<String, dynamic>>.from(active),
@@ -148,7 +153,7 @@ class _RunnerJobsPageState extends State<RunnerJobsPage> {
                             ],
                           ),
                           const Text(
-                            'Accept nearby table holds and earn a payout.',
+                            'Accept nearby restaurant-approved jobs and earn the quoted payout.',
                             style: TextStyle(color: Colors.white),
                           ),
                         ],
@@ -247,9 +252,12 @@ class _JobsBody extends StatelessWidget {
             )
           else
             ...data.available.map((job) {
-              final payout = (job['payout_amount'] as num?) ?? 10;
+              final payout = (job['quoted_payout'] as num?) ?? (job['payout_amount'] as num?) ?? 10;
               final booking = job['bookings'] as Map<String, dynamic>?;
               final party = booking?['party_size'] ?? 2;
+              final service = (job['service_type'] ?? booking?['service_type'] ?? 'queue_relay') as String;
+              final restaurant = booking?['restaurants'] as Map<String, dynamic>?;
+              final queue = (restaurant?['avg_queue_minutes'] as num?)?.toInt();
               return Padding(
                 padding: const EdgeInsets.only(bottom: 12),
                 child: SurfaceCard(
@@ -277,11 +285,23 @@ class _JobsBody extends StatelessWidget {
                       const SizedBox(height: 6),
                       Text(restaurantAddress(job), style: const TextStyle(color: AppTheme.textGray)),
                       const SizedBox(height: 8),
-                      Text('Hold a table for $party people', style: const TextStyle(fontSize: 13)),
+                      Text(
+                        [
+                          service == 'preorder_relay' ? 'Pre-order Relay' : 'Queue Relay',
+                          'Party of $party',
+                          if (queue != null) '~$queue min typical wait',
+                          'Guaranteed payout',
+                        ].join(' · '),
+                        style: const TextStyle(fontSize: 13),
+                      ),
                       const SizedBox(height: 12),
                       ElevatedButton(
-                        onPressed: accepting ? null : () => onAccept(job),
-                        child: Text(accepting ? 'Accepting…' : 'Accept job'),
+                        onPressed: accepting || data.active.isNotEmpty ? null : () => onAccept(job),
+                        child: Text(
+                          data.active.isNotEmpty
+                              ? 'Finish current job first'
+                              : (accepting ? 'Accepting…' : 'Accept job'),
+                        ),
                       ),
                     ],
                   ),
@@ -297,5 +317,8 @@ class _JobsBody extends StatelessWidget {
 class _RunnerJobsData {
   final List<Map<String, dynamic>> available;
   final List<Map<String, dynamic>> active;
-  const _RunnerJobsData({required this.available, required this.active});
+  const _RunnerJobsData({
+    required this.available,
+    required this.active,
+  });
 }

@@ -77,8 +77,10 @@ class _BookingPageState extends State<BookingPage> {
           .eq('id', widget.bookingId)
           .single();
       final jobs = await Supabase.instance.client
-          .from('jobs')
-          .select()
+          .from('jobs_client')
+          .select(
+            'id, booking_id, runner_id, status, payout_amount, quoted_payout, ordered_at, receipt_photo_url, service_type',
+          )
           .eq('booking_id', widget.bookingId)
           .limit(1);
       if (!mounted) return;
@@ -192,27 +194,44 @@ class _BookingPageState extends State<BookingPage> {
 
   int _stepIndex(String bookingStatus, String? jobStatus) {
     if (bookingStatus == 'completed' || jobStatus == 'completed') return 5;
-    if (jobStatus == 'ordered' || bookingStatus == 'runner_seated' || bookingStatus == 'handoff_pending') {
+    if (jobStatus == 'ordered' ||
+        jobStatus == 'ready_for_handoff' ||
+        bookingStatus == 'ready_for_handoff' ||
+        bookingStatus == 'runner_seated' ||
+        bookingStatus == 'handoff_pending') {
       return 4;
     }
-    if (jobStatus == 'seated' || jobStatus == 'checked_in') return 3;
+    if (jobStatus == 'seated' ||
+        jobStatus == 'restaurant_acknowledged' ||
+        jobStatus == 'checked_in' ||
+        bookingStatus == 'runner_checked_in' ||
+        bookingStatus == 'restaurant_acknowledged') {
+      return 3;
+    }
     if (jobStatus == 'accepted' || bookingStatus == 'runner_assigned') return 2;
-    if (bookingStatus == 'matching' || bookingStatus == 'paid') return 1;
+    if (bookingStatus == 'matching' || bookingStatus == 'paid' || bookingStatus == 'awaiting_restaurant') {
+      return 1;
+    }
     return 0;
   }
 
-  String _headline(int step) {
+  String _headline(int step, String serviceType, String bookingStatus) {
+    if (bookingStatus == 'awaiting_restaurant') {
+      return 'Waiting for the restaurant to confirm';
+    }
     switch (step) {
       case 0:
-        return 'Complete payment to find a runner';
+        return 'Complete payment to start this relay';
       case 1:
         return 'Looking for a nearby runner';
       case 2:
-        return 'Your runner is on the way';
+        return 'Your runner is heading to the restaurant';
       case 3:
-        return 'Table secured. Food is being prepared';
+        return serviceType == 'preorder_relay'
+            ? 'The restaurant is preparing your order'
+            : 'The runner is coordinating with restaurant staff';
       case 4:
-        return 'Your table is ready. Head over now';
+        return 'The restaurant is ready. Head over now';
       default:
         return 'Relay complete';
     }
@@ -231,10 +250,12 @@ class _BookingPageState extends State<BookingPage> {
     final restaurant = booking['restaurants'] as Map<String, dynamic>?;
     final status = booking['status'] as String? ?? '';
     final jobStatus = _job?['status'] as String?;
+    final serviceType = booking['service_type'] as String? ?? 'queue_relay';
     final total = ((booking['convenience_fee'] as num?) ?? 0) +
         ((booking['booking_fee'] as num?) ?? 0) +
         ((booking['food_deposit'] as num?) ?? 0);
     final step = _stepIndex(status, jobStatus);
+    final readyForHandoff = jobStatus == 'ordered' || jobStatus == 'ready_for_handoff';
 
     return Scaffold(
       backgroundColor: AppTheme.bgGray,
@@ -256,7 +277,7 @@ class _BookingPageState extends State<BookingPage> {
                   StatusPill(label: prettyStatus(jobStatus ?? status)),
                   const SizedBox(height: 10),
                   Text(
-                    _headline(step),
+                    _headline(step, serviceType, status),
                     style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
                   ),
                   const SizedBox(height: 6),
@@ -275,12 +296,17 @@ class _BookingPageState extends State<BookingPage> {
             SurfaceCard(
               child: Column(
                 children: [
-                  _TimelineStep(title: 'Payment', subtitle: 'Secure the table and pre-order', done: step > 0, current: step == 0),
-                  _TimelineStep(title: 'Matching', subtitle: 'A runner accepts your request', done: step > 1, current: step == 1),
+                  _TimelineStep(title: 'Payment', subtitle: 'Pay the quoted service fee and any food total', done: step > 0, current: step == 0),
+                  _TimelineStep(title: 'Matching', subtitle: 'A nearby runner accepts the request', done: step > 1, current: step == 1),
                   _TimelineStep(title: 'On the way', subtitle: 'Runner heads to the restaurant', done: step > 2, current: step == 2),
-                  _TimelineStep(title: 'Holding table', subtitle: 'Check-in, seat, and order', done: step > 3, current: step == 3),
-                  _TimelineStep(title: 'Handoff', subtitle: 'Scan QR at the restaurant', done: step > 4, current: step == 4),
-                  _TimelineStep(title: 'Complete', subtitle: 'Enjoy your table', done: step >= 5, current: step == 5, last: true),
+                  _TimelineStep(
+                    title: serviceType == 'preorder_relay' ? 'Order coordination' : 'Queue coordination',
+                    subtitle: 'Staff acknowledgement follows the restaurant procedure',
+                    done: step > 3,
+                    current: step == 3,
+                  ),
+                  _TimelineStep(title: 'Handoff', subtitle: 'Scan the runner QR at the restaurant', done: step > 4, current: step == 4),
+                  _TimelineStep(title: 'Complete', subtitle: 'Relay finished', done: step >= 5, current: step == 5, last: true),
                 ],
               ),
             ),
@@ -288,7 +314,7 @@ class _BookingPageState extends State<BookingPage> {
             SurfaceCard(
               child: Column(
                 children: [
-                  _FeeRow(label: 'Food deposit', value: (booking['food_deposit'] as num?) ?? 0),
+                  _FeeRow(label: 'Food total', value: (booking['food_deposit'] as num?) ?? 0),
                   _FeeRow(label: 'Convenience fee', value: (booking['convenience_fee'] as num?) ?? 0),
                   _FeeRow(label: 'Booking fee', value: (booking['booking_fee'] as num?) ?? 0),
                   const Divider(height: 20),
@@ -301,14 +327,14 @@ class _BookingPageState extends State<BookingPage> {
                 ],
               ),
             ),
-            if (jobStatus == 'ordered') ...[
+            if (readyForHandoff) ...[
               const SizedBox(height: 12),
               SurfaceCard(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     const Text(
-                      'Scan the runner QR within 10 minutes of arrival.',
+                      'Scan the runner QR at the restaurant. The code expires after 45 minutes.',
                       style: TextStyle(fontWeight: FontWeight.w700),
                     ),
                     const SizedBox(height: 12),

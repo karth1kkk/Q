@@ -29,6 +29,7 @@ class _DinerBrowsePageState extends State<DinerBrowsePage> {
           .from('restaurants')
           .select()
           .eq('is_active', true)
+          .eq('accepting_requests', true)
           .order('name');
     });
   }
@@ -76,14 +77,14 @@ class _DinerBrowsePageState extends State<DinerBrowsePage> {
                       ),
                       const SizedBox(height: 4),
                       const Text(
-                        'Book a runner and skip the queue.',
+                        'Your time is worth more than waiting.',
                         style: TextStyle(color: Colors.white),
                       ),
                       const SizedBox(height: 16),
                       TextField(
                         onChanged: (value) => setState(() => _query = value.trim().toLowerCase()),
                         decoration: InputDecoration(
-                          hintText: 'Search partner restaurants',
+                          hintText: 'Search restaurants',
                           prefixIcon: const Icon(Icons.search),
                           filled: true,
                           fillColor: Colors.white,
@@ -104,7 +105,7 @@ class _DinerBrowsePageState extends State<DinerBrowsePage> {
                     children: [
                       _ServiceTile(
                         icon: Icons.flash_on,
-                        label: 'Skip queue',
+                        label: 'Queue Relay',
                         selected: _filter == 'All',
                         onTap: () => setState(() => _filter = 'All'),
                       ),
@@ -137,12 +138,14 @@ class _DinerBrowsePageState extends State<DinerBrowsePage> {
                     }
 
                     final rows = (snapshot.data ?? []).where((r) {
+                      final listed = r['queue_relay_enabled'] == true || r['preorder_enabled'] == true;
+                      final consented = r['consent_signed_at'] != null || r['is_sample'] == true;
                       final name = (r['name'] as String? ?? '').toLowerCase();
                       final address = (r['address'] as String? ?? '').toLowerCase();
                       final queue = (r['avg_queue_minutes'] as num?)?.toInt() ?? 0;
                       final matchesQuery = _query.isEmpty || name.contains(_query) || address.contains(_query);
                       final matchesFilter = _filter == 'All' || queue >= 25;
-                      return matchesQuery && matchesFilter;
+                      return listed && consented && matchesQuery && matchesFilter;
                     }).toList();
 
                     if (rows.isEmpty) {
@@ -158,7 +161,7 @@ class _DinerBrowsePageState extends State<DinerBrowsePage> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           const Text(
-                            'Partner restaurants',
+                            'Participating restaurants',
                             style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
                           ),
                           const SizedBox(height: 12),
@@ -171,6 +174,9 @@ class _DinerBrowsePageState extends State<DinerBrowsePage> {
                                 name: r['name'] as String? ?? 'Unknown',
                                 address: r['address'] as String? ?? 'Address not listed',
                                 queueMinutes: queueMinutes,
+                                queueRelay: r['queue_relay_enabled'] == true,
+                                preorderRelay: r['preorder_enabled'] == true,
+                                sample: r['is_sample'] == true,
                               ),
                             );
                           }),
@@ -228,12 +234,18 @@ class _RestaurantCard extends StatelessWidget {
   final String name;
   final String address;
   final int queueMinutes;
+  final bool queueRelay;
+  final bool preorderRelay;
+  final bool sample;
 
   const _RestaurantCard({
     required this.id,
     required this.name,
     required this.address,
     required this.queueMinutes,
+    required this.queueRelay,
+    required this.preorderRelay,
+    required this.sample,
   });
 
   @override
@@ -266,15 +278,19 @@ class _RestaurantCard extends StatelessWidget {
                         style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
                       ),
                     ),
-                    StatusPill(label: 'Skip $queueMinutes min'),
+                    if (queueRelay) StatusPill(label: '~$queueMinutes min queue'),
                   ],
                 ),
                 const SizedBox(height: 6),
                 Text(address, style: const TextStyle(color: AppTheme.textGray, fontSize: 13)),
                 const SizedBox(height: 10),
-                const Text(
-                  'Pre-order available',
-                  style: TextStyle(color: AppTheme.textGray, fontSize: 12),
+                Text(
+                  [
+                    if (sample) 'Sample venue',
+                    if (queueRelay) 'Queue Relay',
+                    if (preorderRelay) 'Pre-order Relay',
+                  ].join(' · '),
+                  style: const TextStyle(color: AppTheme.textGray, fontSize: 12),
                 ),
               ],
             ),

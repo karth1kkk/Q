@@ -34,6 +34,22 @@ Deno.serve(async (req) => {
       return json({ error: "bookingId and paymentIntentId or sessionId are required" }, 400);
     }
 
+    const { data: booking, error: bookingError } = await userClient
+      .from("bookings")
+      .select("id, diner_id, convenience_fee, booking_fee, food_deposit, status")
+      .eq("id", bookingId)
+      .maybeSingle();
+    if (bookingError || !booking) {
+      return json({ error: "Booking not found" }, 404);
+    }
+    if (booking.diner_id !== userData.user.id) {
+      return json({ error: "Forbidden" }, 403);
+    }
+
+    const expectedAmount = Math.round(
+      (Number(booking.convenience_fee) + Number(booking.booking_fee) + Number(booking.food_deposit)) * 100,
+    );
+
     let intentId = paymentIntentId as string | undefined;
     if (!intentId && sessionId) {
       const session = await stripe.checkout.sessions.retrieve(sessionId);
@@ -42,6 +58,9 @@ Deno.serve(async (req) => {
       }
       if (session.payment_status !== "paid") {
         return json({ error: "Payment is not complete" }, 409);
+      }
+      if (session.amount_total !== expectedAmount || session.currency !== "myr") {
+        return json({ error: "Paid amount does not match this booking" }, 409);
       }
       intentId = typeof session.payment_intent === "string"
         ? session.payment_intent
@@ -59,6 +78,9 @@ Deno.serve(async (req) => {
     if (intent.metadata?.booking_id !== bookingId || intent.metadata?.diner_id !== userData.user.id) {
       return json({ error: "Payment does not match this booking" }, 403);
     }
+    if (intent.amount !== expectedAmount || intent.currency !== "myr") {
+      return json({ error: "Paid amount does not match this booking" }, 409);
+    }
 
     const admin = createClient(
       Deno.env.get("SUPABASE_URL")!,
@@ -67,6 +89,7 @@ Deno.serve(async (req) => {
     const { data, error } = await admin.rpc("mark_booking_paid", {
       p_booking_id: bookingId,
       p_provider_ref: intent.id,
+      p_amount_sen: intent.amount,
     });
     if (error) {
       return json({ error: error.message }, 500);

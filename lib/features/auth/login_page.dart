@@ -145,7 +145,7 @@ class _LoginPageState extends State<LoginPage> {
                   ),
                   SizedBox(height: 8),
                   Text(
-                    'Skip the queue. Or get paid to hold a table.',
+                    'Your time is worth more than waiting.',
                     style: TextStyle(color: Colors.white, fontSize: 15),
                   ),
                 ],
@@ -179,7 +179,7 @@ class _LoginPageState extends State<LoginPage> {
                           Expanded(
                             child: _RoleTile(
                               label: 'Diner',
-                              subtitle: 'Skip the queue',
+                              subtitle: 'Save time dining',
                               icon: Icons.restaurant,
                               selected: _selectedRole == 'diner',
                               onTap: _loading

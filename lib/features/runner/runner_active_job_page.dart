@@ -20,6 +20,7 @@ class RunnerActiveJobPage extends StatefulWidget {
 
 class _RunnerActiveJobPageState extends State<RunnerActiveJobPage> {
   Map<String, dynamic>? _job;
+  String? _handoffToken;
   String? _error;
   bool _loading = true;
   bool _acting = false;
@@ -33,13 +34,25 @@ class _RunnerActiveJobPageState extends State<RunnerActiveJobPage> {
   Future<void> _load() async {
     try {
       final job = await Supabase.instance.client
-          .from('jobs')
-          .select('*, bookings(preorder_items, party_size, restaurants(name, lat, lng, address), diner_id)')
+          .from('jobs_client')
+          .select(
+            'id, booking_id, runner_id, status, payout_amount, quoted_payout, service_type, receipt_photo_url, bookings(preorder_items, party_size, service_type, restaurants(name, lat, lng, address, handoff_procedure, seating_hold_allowed, runner_can_order), diner_id)',
+          )
           .eq('id', widget.jobId)
           .single();
+      String? token;
+      final status = job['status'] as String?;
+      if (status == 'ordered' || status == 'ready_for_handoff') {
+        final handoff = await Supabase.instance.client.rpc(
+          'get_runner_handoff_token',
+          params: {'p_job_id': widget.jobId},
+        );
+        token = handoff['handoff_token'] as String?;
+      }
       if (!mounted) return;
       setState(() {
         _job = job;
+        _handoffToken = token;
         _loading = false;
         _error = null;
       });
@@ -91,19 +104,19 @@ class _RunnerActiveJobPageState extends State<RunnerActiveJobPage> {
 
   Future<void> _orderWithReceipt() async {
     final picker = ImagePicker();
+    final cameraPhoto = await picker.pickImage(
+      source: ImageSource.camera,
+      imageQuality: 70,
+    );
+    if (cameraPhoto != null) {
+      await _uploadReceipt(cameraPhoto);
+      return;
+    }
     final photo = await picker.pickImage(
       source: ImageSource.gallery,
       imageQuality: 70,
     );
-    if (photo == null) {
-      final cameraPhoto = await picker.pickImage(
-        source: ImageSource.camera,
-        imageQuality: 70,
-      );
-      if (cameraPhoto == null) return;
-      await _uploadReceipt(cameraPhoto);
-      return;
-    }
+    if (photo == null) return;
     await _uploadReceipt(photo);
   }
 
@@ -128,8 +141,10 @@ class _RunnerActiveJobPageState extends State<RunnerActiveJobPage> {
       case 'checked_in':
         return 1;
       case 'seated':
+      case 'restaurant_acknowledged':
         return 2;
       case 'ordered':
+      case 'ready_for_handoff':
         return 3;
       case 'completed':
         return 4;
@@ -138,17 +153,34 @@ class _RunnerActiveJobPageState extends State<RunnerActiveJobPage> {
     }
   }
 
+  bool get _hasPreorder {
+    final booking = _job?['bookings'] as Map<String, dynamic>?;
+    final items = booking?['preorder_items'];
+    return items is List && items.isNotEmpty;
+  }
+
   String _cta(String status) {
     switch (status) {
       case 'accepted':
         return "I'm at the restaurant";
       case 'checked_in':
-        return 'I got a table';
+        return 'Restaurant acknowledged the request';
       case 'seated':
-        return 'Upload receipt and mark ordered';
+      case 'restaurant_acknowledged':
+        return _hasPreorder ? 'Upload receipt and mark ordered' : 'Mark ready for handoff';
       default:
         return 'Continue';
     }
+  }
+
+  Future<void> _markReady() async {
+    if (_hasPreorder) {
+      await _orderWithReceipt();
+      return;
+    }
+    await Supabase.instance.client.rpc('mark_food_ready', params: {
+      'p_job_id': widget.jobId,
+    });
   }
 
   @override
@@ -166,7 +198,9 @@ class _RunnerActiveJobPageState extends State<RunnerActiveJobPage> {
     final lng = (restaurant?['lng'] as num?)?.toDouble() ?? 101.6869;
     final name = restaurant?['name'] as String? ?? 'Restaurant';
     final step = _step(status);
-    final payout = (_job!['payout_amount'] as num?) ?? 10;
+    final payout = (_job!['quoted_payout'] as num?) ?? (_job!['payout_amount'] as num?) ?? 10;
+    final procedure = restaurant?['handoff_procedure'] as String?;
+    final ready = status == 'ordered' || status == 'ready_for_handoff';
 
     return Scaffold(
       backgroundColor: AppTheme.bgGray,
@@ -222,6 +256,10 @@ class _RunnerActiveJobPageState extends State<RunnerActiveJobPage> {
                           restaurant?['address'] as String? ?? '',
                           style: const TextStyle(color: AppTheme.textGray),
                         ),
+                        if (procedure != null && procedure.isNotEmpty) ...[
+                          const SizedBox(height: 8),
+                          Text(procedure, style: const TextStyle(color: AppTheme.textGray, height: 1.4)),
+                        ],
                         const SizedBox(height: 12),
                         StatusPill(label: prettyStatus(status)),
                       ],
@@ -233,8 +271,8 @@ class _RunnerActiveJobPageState extends State<RunnerActiveJobPage> {
                       children: [
                         _JobStep(title: 'Head to restaurant', done: step > 0, current: step == 0),
                         _JobStep(title: 'Check in nearby', done: step > 1, current: step == 1),
-                        _JobStep(title: 'Secure the table', done: step > 2, current: step == 2),
-                        _JobStep(title: 'Order and show QR', done: step > 3, current: step == 3, last: true),
+                        _JobStep(title: 'Record restaurant acknowledgement', done: step > 2, current: step == 2),
+                        _JobStep(title: 'Ready and show QR', done: step > 3, current: step == 3, last: true),
                       ],
                     ),
                   ),
@@ -242,7 +280,7 @@ class _RunnerActiveJobPageState extends State<RunnerActiveJobPage> {
                     const SizedBox(height: 12),
                     Text(_error!, style: const TextStyle(color: Colors.red)),
                   ],
-                  if (status == 'ordered') ...[
+                  if (ready && _handoffToken != null) ...[
                     const SizedBox(height: 12),
                     SurfaceCard(
                       child: Column(
@@ -250,12 +288,12 @@ class _RunnerActiveJobPageState extends State<RunnerActiveJobPage> {
                           const Text('Show this QR to the diner at handoff.'),
                           const SizedBox(height: 16),
                           QrImageView(
-                            data: _job!['handoff_token'] as String,
+                            data: _handoffToken!,
                             size: 200,
                           ),
                           const SizedBox(height: 12),
                           SelectableText(
-                            _job!['handoff_token'] as String,
+                            _handoffToken!,
                             textAlign: TextAlign.center,
                           ),
                         ],
@@ -273,7 +311,7 @@ class _RunnerActiveJobPageState extends State<RunnerActiveJobPage> {
         child: Container(
           color: Colors.white,
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
-          child: status == 'ordered'
+          child: ready
               ? OutlinedButton(
                   onPressed: _acting ? null : _load,
                   child: const Text('Refresh handoff status'),
@@ -289,7 +327,9 @@ class _RunnerActiveJobPageState extends State<RunnerActiveJobPage> {
                           : () {
                               if (status == 'accepted') _run(_checkIn);
                               if (status == 'checked_in') _run(_markSeated);
-                              if (status == 'seated') _run(_orderWithReceipt);
+                              if (status == 'seated' || status == 'restaurant_acknowledged') {
+                                _run(_markReady);
+                              }
                             },
                       child: Text(_acting ? 'Updating…' : _cta(status)),
                     ),

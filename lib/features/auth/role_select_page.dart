@@ -67,20 +67,20 @@ class _RoleSelectPageState extends State<RoleSelectPage> {
               ),
               const SizedBox(height: 8),
               const Text(
-                'You can skip a queue or earn by holding a table.',
+                'Book dining convenience, or help as a runner.',
                 style: TextStyle(color: AppTheme.textGray),
               ),
               const SizedBox(height: 32),
               _RoleCard(
                 title: 'I want to book tables',
-                subtitle: 'Skip the queue at popular restaurants',
+                subtitle: 'Use Queue Relay or Pre-order Relay',
                 icon: Icons.restaurant,
                 onTap: _saving ? null : () => _pickRole('diner'),
               ),
               const SizedBox(height: 12),
               _RoleCard(
                 title: 'I want to queue for pay',
-                subtitle: 'Earn money by waiting in line',
+                subtitle: 'Earn by coordinating restaurant-approved jobs',
                 icon: Icons.directions_run,
                 onTap: _saving ? null : () => _pickRole('runner'),
               ),

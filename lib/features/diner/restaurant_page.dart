@@ -18,6 +18,7 @@ class _RestaurantPageState extends State<RestaurantPage> {
   List<Map<String, dynamic>> _menu = [];
   final Map<String, int> _qty = {};
   int _partySize = 2;
+  String _serviceType = 'queue_relay';
   bool _loading = true;
   bool _submitting = false;
   String? _error;
@@ -27,6 +28,11 @@ class _RestaurantPageState extends State<RestaurantPage> {
     super.initState();
     _load();
   }
+
+  bool get _queueEnabled => _restaurant?['queue_relay_enabled'] == true;
+  bool get _preorderEnabled => _restaurant?['preorder_enabled'] == true;
+  bool get _accepting => _restaurant?['accepting_requests'] == true;
+  int get _maxParty => (_restaurant?['max_party_size'] as num?)?.toInt() ?? 8;
 
   Future<void> _load() async {
     try {
@@ -41,9 +47,12 @@ class _RestaurantPageState extends State<RestaurantPage> {
           .eq('restaurant_id', widget.restaurantId)
           .eq('is_available', true)
           .order('name');
+      final queueEnabled = restaurant['queue_relay_enabled'] == true;
       setState(() {
         _restaurant = restaurant;
         _menu = List<Map<String, dynamic>>.from(menu);
+        _serviceType = queueEnabled ? 'queue_relay' : 'preorder_relay';
+        _partySize = _partySize.clamp(1, (restaurant['max_party_size'] as num?)?.toInt() ?? 8);
         _loading = false;
       });
     } catch (e) {
@@ -70,8 +79,12 @@ class _RestaurantPageState extends State<RestaurantPage> {
         .where((e) => e.value > 0)
         .map((e) => {'menu_item_id': e.key, 'qty': e.value})
         .toList();
-    if (selected.isEmpty) {
+    if (_serviceType == 'preorder_relay' && selected.isEmpty) {
       setState(() => _error = 'Add at least one item to pre-order.');
+      return;
+    }
+    if (!_accepting) {
+      setState(() => _error = 'This restaurant is not accepting requests right now.');
       return;
     }
 
@@ -88,6 +101,7 @@ class _RestaurantPageState extends State<RestaurantPage> {
         'p_preorder_items': selected,
         'p_slot_start': now.toIso8601String(),
         'p_slot_end': now.add(const Duration(hours: 1)).toIso8601String(),
+        'p_service_type': _serviceType,
       });
       if (!mounted) return;
       context.go('/diner/booking/${result['booking_id']}');
@@ -112,6 +126,9 @@ class _RestaurantPageState extends State<RestaurantPage> {
     final restaurant = _restaurant!;
     final queue = restaurant['avg_queue_minutes'] ?? 0;
     final total = _foodTotal + 14;
+    final procedure = restaurant['handoff_procedure'] as String? ??
+        'Arrive when notified and follow the restaurant handoff procedure.';
+    final sample = restaurant['is_sample'] == true;
 
     return Scaffold(
       backgroundColor: AppTheme.bgGray,
@@ -146,21 +163,57 @@ class _RestaurantPageState extends State<RestaurantPage> {
                       style: const TextStyle(color: AppTheme.textGray),
                     ),
                     const SizedBox(height: 12),
-                    Row(
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
                       children: [
-                        StatusPill(label: 'Skip $queue min queue'),
-                        const SizedBox(width: 8),
-                        const StatusPill(
-                          label: 'Pre-order',
-                          color: AppTheme.textDark,
-                          background: AppTheme.bgGray,
-                        ),
+                        if (sample) const StatusPill(label: 'Sample venue'),
+                        if (_queueEnabled) StatusPill(label: 'Queue Relay · ~$queue min'),
+                        if (_preorderEnabled)
+                          const StatusPill(
+                            label: 'Pre-order Relay',
+                            color: AppTheme.textDark,
+                            background: AppTheme.bgGray,
+                          ),
+                        if (!_accepting)
+                          const StatusPill(
+                            label: 'Paused',
+                            color: AppTheme.textDark,
+                            background: AppTheme.bgGray,
+                          ),
                       ],
                     ),
+                    const SizedBox(height: 12),
+                    Text(procedure, style: const TextStyle(color: AppTheme.textGray, height: 1.4)),
                   ],
                 ),
               ),
             ),
+            if (_queueEnabled && _preorderEnabled)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: _ServiceChoice(
+                          label: 'Queue Relay',
+                          selected: _serviceType == 'queue_relay',
+                          onTap: () => setState(() => _serviceType = 'queue_relay'),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: _ServiceChoice(
+                          label: 'Pre-order Relay',
+                          selected: _serviceType == 'preorder_relay',
+                          onTap: () => setState(() => _serviceType = 'preorder_relay'),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
             SliverToBoxAdapter(
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
@@ -183,7 +236,10 @@ class _RestaurantPageState extends State<RestaurantPage> {
                           style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
                         ),
                       ),
-                      _QtyButton(icon: Icons.add, onTap: () => setState(() => _partySize++)),
+                      _QtyButton(
+                        icon: Icons.add,
+                        onTap: _partySize < _maxParty ? () => setState(() => _partySize++) : null,
+                      ),
                     ],
                   ),
                 ),
@@ -191,52 +247,68 @@ class _RestaurantPageState extends State<RestaurantPage> {
             ),
             SliverToBoxAdapter(
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
-                child: Text(
-                  'Pre-order for the table',
-                  style: Theme.of(context).textTheme.titleMedium,
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+                child: SurfaceCard(
+                  child: Column(
+                    children: [
+                      _FeeLine(label: 'Convenience fee', value: 12),
+                      _FeeLine(label: 'Booking fee', value: 2),
+                      _FeeLine(label: 'Food total', value: _foodTotal),
+                    ],
+                  ),
                 ),
               ),
             ),
-            SliverList.builder(
-              itemCount: _menu.length,
-              itemBuilder: (context, index) {
-                final item = _menu[index];
-                final id = item['id'] as String;
-                final qty = _qty[id] ?? 0;
-                return Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-                  child: SurfaceCard(
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(item['name'] as String, style: const TextStyle(fontWeight: FontWeight.w700)),
-                              const SizedBox(height: 4),
-                              Text(
-                                'RM${(item['price'] as num).toStringAsFixed(2)}',
-                                style: const TextStyle(color: AppTheme.textGray),
-                              ),
-                            ],
-                          ),
-                        ),
-                        _QtyButton(
-                          icon: Icons.remove,
-                          onTap: qty > 0 ? () => setState(() => _qty[id] = qty - 1) : null,
-                        ),
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 10),
-                          child: Text('$qty', style: const TextStyle(fontWeight: FontWeight.w800)),
-                        ),
-                        _QtyButton(icon: Icons.add, onTap: () => setState(() => _qty[id] = qty + 1)),
-                      ],
-                    ),
+            if (_preorderEnabled) ...[
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
+                  child: Text(
+                    _serviceType == 'queue_relay' ? 'Optional pre-order' : 'Pre-order items',
+                    style: Theme.of(context).textTheme.titleMedium,
                   ),
-                );
-              },
-            ),
+                ),
+              ),
+              SliverList.builder(
+                itemCount: _menu.length,
+                itemBuilder: (context, index) {
+                  final item = _menu[index];
+                  final id = item['id'] as String;
+                  final qty = _qty[id] ?? 0;
+                  return Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+                    child: SurfaceCard(
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(item['name'] as String, style: const TextStyle(fontWeight: FontWeight.w700)),
+                                const SizedBox(height: 4),
+                                Text(
+                                  'RM${(item['price'] as num).toStringAsFixed(2)}',
+                                  style: const TextStyle(color: AppTheme.textGray),
+                                ),
+                              ],
+                            ),
+                          ),
+                          _QtyButton(
+                            icon: Icons.remove,
+                            onTap: qty > 0 ? () => setState(() => _qty[id] = qty - 1) : null,
+                          ),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 10),
+                            child: Text('$qty', style: const TextStyle(fontWeight: FontWeight.w800)),
+                          ),
+                          _QtyButton(icon: Icons.add, onTap: () => setState(() => _qty[id] = qty + 1)),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ],
             const SliverToBoxAdapter(child: SizedBox(height: 120)),
           ],
         ),
@@ -264,7 +336,9 @@ class _RestaurantPageState extends State<RestaurantPage> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          _itemCount == 0 ? 'Add items to continue' : '$_itemCount item${_itemCount == 1 ? '' : 's'}',
+                          _serviceType == 'preorder_relay' && _itemCount == 0
+                              ? 'Add items to continue'
+                              : 'Service fee RM14.00 + food',
                           style: const TextStyle(color: AppTheme.textGray, fontSize: 12),
                         ),
                         Text(
@@ -277,8 +351,8 @@ class _RestaurantPageState extends State<RestaurantPage> {
                   SizedBox(
                     width: 160,
                     child: ElevatedButton(
-                      onPressed: _submitting ? null : _book,
-                      child: Text(_submitting ? 'Booking…' : 'Book runner'),
+                      onPressed: _submitting || !_accepting ? null : _book,
+                      child: Text(_submitting ? 'Booking…' : 'Continue'),
                     ),
                   ),
                 ],
@@ -286,6 +360,47 @@ class _RestaurantPageState extends State<RestaurantPage> {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _ServiceChoice extends StatelessWidget {
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+  const _ServiceChoice({required this.label, required this.selected, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return SurfaceCard(
+      onTap: onTap,
+      child: Text(
+        label,
+        textAlign: TextAlign.center,
+        style: TextStyle(
+          fontWeight: FontWeight.w800,
+          color: selected ? AppTheme.primaryGreen : AppTheme.textDark,
+        ),
+      ),
+    );
+  }
+}
+
+class _FeeLine extends StatelessWidget {
+  final String label;
+  final num value;
+  const _FeeLine({required this.label, required this.value});
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Row(
+        children: [
+          Expanded(child: Text(label, style: const TextStyle(color: AppTheme.textGray))),
+          Text('RM${value.toStringAsFixed(2)}'),
+        ],
       ),
     );
   }

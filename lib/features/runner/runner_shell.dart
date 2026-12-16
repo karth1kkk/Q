@@ -93,11 +93,9 @@ class _RunnerProfilePageState extends State<RunnerProfilePage> {
       await Supabase.instance.client.from('runner_profiles').upsert({
         'user_id': uid,
         'ic_number': _icController.text.trim(),
-        'deposit_status': _depositStatus == 'none' ? 'held' : _depositStatus,
-        'deposit_amount': 50,
       });
       await _load();
-      setState(() => _message = 'Onboarding details saved. Deposit is recorded as held for MVP.');
+      setState(() => _message = 'Onboarding details saved. The RM50 deposit is not collected yet.');
     } catch (e) {
       setState(() => _message = '$e');
     } finally {
@@ -146,7 +144,12 @@ class _RunnerProfilePageState extends State<RunnerProfilePage> {
                 children: [
                   const Text('Onboarding', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
                   const SizedBox(height: 6),
-                  Text('Deposit status: $_depositStatus', style: const TextStyle(color: AppTheme.textGray)),
+                  Text(
+                    _depositStatus == 'held'
+                        ? 'Deposit status: recorded, not collected'
+                        : 'Deposit status: not collected',
+                    style: const TextStyle(color: AppTheme.textGray),
+                  ),
                   const SizedBox(height: 12),
                   TextField(
                     controller: _icController,
@@ -155,7 +158,7 @@ class _RunnerProfilePageState extends State<RunnerProfilePage> {
                   const SizedBox(height: 12),
                   ElevatedButton(
                     onPressed: _saving ? null : _saveOnboarding,
-                    child: Text(_saving ? 'Saving…' : 'Save onboarding + RM50 deposit'),
+                    child: Text(_saving ? 'Saving…' : 'Save onboarding'),
                   ),
                   if (_message != null) ...[
                     const SizedBox(height: 12),

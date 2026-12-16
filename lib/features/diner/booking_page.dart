@@ -25,6 +25,7 @@ class _BookingPageState extends State<BookingPage> {
   String? _error;
   bool _paying = false;
   bool _confirming = false;
+  bool _acting = false;
   Timer? _poll;
   final _handoffController = TextEditingController();
 
@@ -184,6 +185,109 @@ class _BookingPageState extends State<BookingPage> {
     }
   }
 
+  bool _canCancel(String status) {
+    return !{
+      'completed',
+      'cancelled',
+      'cannot_fulfil',
+      'no_show',
+      'disputed',
+      'expired',
+      'ready_for_handoff',
+      'handoff_pending',
+      'runner_seated',
+    }.contains(status);
+  }
+
+  bool _canDispute(String status) {
+    return !{'pending_payment', 'cancelled', 'expired', 'disputed'}.contains(status);
+  }
+
+  Future<void> _maybeRefund(String? refundStatus) async {
+    if (refundStatus != 'pending') return;
+    await Supabase.instance.client.functions.invoke(
+      'refund-payment',
+      body: {'bookingId': widget.bookingId},
+    );
+  }
+
+  Future<void> _cancelBooking() async {
+    setState(() {
+      _acting = true;
+      _error = null;
+    });
+    try {
+      final result = await Supabase.instance.client.rpc('cancel_booking', params: {
+        'p_booking_id': widget.bookingId,
+        'p_reason': 'diner_cancelled',
+      });
+      await _maybeRefund(result['refund_status'] as String?);
+      await _load();
+    } on PostgrestException catch (e) {
+      setState(() => _error = e.message);
+    } catch (e) {
+      setState(() => _error = '$e');
+    } finally {
+      if (mounted) setState(() => _acting = false);
+    }
+  }
+
+  Future<void> _requestRefund() async {
+    setState(() {
+      _acting = true;
+      _error = null;
+    });
+    try {
+      await _maybeRefund(_booking?['refund_status'] as String?);
+      await _load();
+    } catch (e) {
+      setState(() => _error = '$e');
+    } finally {
+      if (mounted) setState(() => _acting = false);
+    }
+  }
+
+  Future<void> _openDispute() async {
+    final controller = TextEditingController();
+    final reason = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Open a dispute'),
+        content: TextField(
+          controller: controller,
+          maxLines: 3,
+          decoration: const InputDecoration(labelText: 'What went wrong?'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Back')),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(context, controller.text.trim()),
+            child: const Text('Submit'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (reason == null || reason.isEmpty) return;
+    setState(() {
+      _acting = true;
+      _error = null;
+    });
+    try {
+      await Supabase.instance.client.rpc('open_dispute', params: {
+        'p_booking_id': widget.bookingId,
+        'p_reason': reason,
+      });
+      await _load();
+    } on PostgrestException catch (e) {
+      setState(() => _error = e.message);
+    } catch (e) {
+      setState(() => _error = '$e');
+    } finally {
+      if (mounted) setState(() => _acting = false);
+    }
+  }
+
   Future<void> _scanHandoff() async {
     final token = await Navigator.of(context).push<String>(
       MaterialPageRoute(builder: (_) => const _HandoffScannerPage()),
@@ -219,6 +323,11 @@ class _BookingPageState extends State<BookingPage> {
     if (bookingStatus == 'awaiting_restaurant') {
       return 'Waiting for the restaurant to confirm';
     }
+    if (bookingStatus == 'cancelled') return 'This booking was cancelled';
+    if (bookingStatus == 'cannot_fulfil') return 'The restaurant could not fulfil this request';
+    if (bookingStatus == 'no_show') return 'This booking was marked as a no-show';
+    if (bookingStatus == 'disputed') return 'Operations is reviewing this booking';
+    if (bookingStatus == 'expired') return 'This booking expired';
     switch (step) {
       case 0:
         return 'Complete payment to start this relay';
@@ -362,6 +471,31 @@ class _BookingPageState extends State<BookingPage> {
                 onPressed: () => context.push('/rate/${_job!['id']}'),
                 child: const Text('Rate runner'),
               ),
+            ],
+            if (_canCancel(status)) ...[
+              const SizedBox(height: 12),
+              OutlinedButton(
+                onPressed: _acting ? null : _cancelBooking,
+                child: Text(_acting ? 'Updating…' : 'Cancel booking'),
+              ),
+            ],
+            if (_canDispute(status) && status != 'pending_payment') ...[
+              const SizedBox(height: 12),
+              OutlinedButton(
+                onPressed: _acting ? null : _openDispute,
+                child: const Text('Open a dispute'),
+              ),
+            ],
+            if ((booking['refund_status'] as String?) == 'pending') ...[
+              const SizedBox(height: 12),
+              ElevatedButton(
+                onPressed: _acting ? null : _requestRefund,
+                child: const Text('Process refund'),
+              ),
+            ],
+            if ((booking['refund_status'] as String?) == 'refunded') ...[
+              const SizedBox(height: 12),
+              const Text('Refund recorded.', style: TextStyle(color: AppTheme.textGray)),
             ],
             if (_error != null) ...[
               const SizedBox(height: 12),

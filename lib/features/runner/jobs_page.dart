@@ -54,6 +54,9 @@ class _RunnerJobsPageState extends State<RunnerJobsPage> {
         .eq('runner_id', uid)
         .neq('status', 'completed')
         .neq('status', 'cancelled')
+        .neq('status', 'cannot_fulfil')
+        .neq('status', 'disputed')
+        .neq('status', 'expired')
         .order('accepted_at', ascending: false);
 
     return _RunnerJobsData(

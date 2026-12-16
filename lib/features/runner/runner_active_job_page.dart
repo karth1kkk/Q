@@ -87,6 +87,22 @@ class _RunnerActiveJobPageState extends State<RunnerActiveJobPage> {
     }
   }
 
+  Future<void> _runClosing(Future<void> Function() action) async {
+    setState(() {
+      _acting = true;
+      _error = null;
+    });
+    try {
+      await action();
+    } on PostgrestException catch (e) {
+      setState(() => _error = e.message);
+    } catch (e) {
+      setState(() => _error = '$e');
+    } finally {
+      if (mounted) setState(() => _acting = false);
+    }
+  }
+
   Future<void> _checkIn() async {
     final pos = await LocationService.getCurrent();
     await Supabase.instance.client.rpc('mark_checked_in', params: {
@@ -181,6 +197,74 @@ class _RunnerActiveJobPageState extends State<RunnerActiveJobPage> {
     await Supabase.instance.client.rpc('mark_food_ready', params: {
       'p_job_id': widget.jobId,
     });
+  }
+
+  Future<void> _releaseJob() async {
+    await Supabase.instance.client.rpc('release_job', params: {
+      'p_job_id': widget.jobId,
+      'p_reason': 'runner_released',
+    });
+    if (mounted) context.go('/runner/jobs');
+  }
+
+  Future<void> _reportRefusal() async {
+    final result = await Supabase.instance.client.rpc('report_restaurant_refusal', params: {
+      'p_job_id': widget.jobId,
+      'p_notes': 'Restaurant refused or could not proceed',
+    });
+    final bookingId = _job?['booking_id'] as String?;
+    if (result['refund_status'] == 'pending' && bookingId != null) {
+      await Supabase.instance.client.functions.invoke(
+        'refund-payment',
+        body: {'bookingId': bookingId},
+      );
+    }
+    if (mounted) context.go('/runner/jobs');
+  }
+
+  Future<void> _markNoShow() async {
+    final result = await Supabase.instance.client.rpc('mark_diner_no_show', params: {
+      'p_job_id': widget.jobId,
+    });
+    final bookingId = _job?['booking_id'] as String?;
+    if (result['refund_status'] == 'pending' && bookingId != null) {
+      await Supabase.instance.client.functions.invoke(
+        'refund-payment',
+        body: {'bookingId': bookingId},
+      );
+    }
+    if (mounted) context.go('/runner/jobs');
+  }
+
+  Future<void> _openDispute() async {
+    final bookingId = _job?['booking_id'] as String?;
+    if (bookingId == null) return;
+    final controller = TextEditingController();
+    final reason = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Open a dispute'),
+        content: TextField(
+          controller: controller,
+          maxLines: 3,
+          decoration: const InputDecoration(labelText: 'What went wrong?'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Back')),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(context, controller.text.trim()),
+            child: const Text('Submit'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (reason == null || reason.isEmpty) return;
+    await Supabase.instance.client.rpc('open_dispute', params: {
+      'p_booking_id': bookingId,
+      'p_reason': reason,
+    });
+    if (mounted) context.go('/runner/jobs');
   }
 
   @override
@@ -280,6 +364,42 @@ class _RunnerActiveJobPageState extends State<RunnerActiveJobPage> {
                     const SizedBox(height: 12),
                     Text(_error!, style: const TextStyle(color: Colors.red)),
                   ],
+                  const SizedBox(height: 12),
+                  SurfaceCard(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        const Text('Job actions', style: TextStyle(fontWeight: FontWeight.w800)),
+                        const SizedBox(height: 8),
+                        if (status == 'accepted')
+                          OutlinedButton(
+                            onPressed: _acting ? null : () => _runClosing(_releaseJob),
+                            child: const Text('Release job'),
+                          ),
+                        if (status == 'checked_in' ||
+                            status == 'seated' ||
+                            status == 'restaurant_acknowledged') ...[
+                          OutlinedButton(
+                            onPressed: _acting ? null : () => _runClosing(_reportRefusal),
+                            child: const Text('Restaurant cannot proceed'),
+                          ),
+                        ],
+                        if (ready) ...[
+                          OutlinedButton(
+                            onPressed: _acting ? null : () => _runClosing(_markNoShow),
+                            child: const Text('Record diner no-show'),
+                          ),
+                        ],
+                        if (!{'completed', 'cancelled', 'cannot_fulfil', 'disputed', 'expired'}.contains(status)) ...[
+                          const SizedBox(height: 8),
+                          OutlinedButton(
+                            onPressed: _acting ? null : () => _runClosing(_openDispute),
+                            child: const Text('Open a dispute'),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
                   if (ready && _handoffToken != null) ...[
                     const SizedBox(height: 12),
                     SurfaceCard(

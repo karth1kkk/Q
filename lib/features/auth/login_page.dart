@@ -81,7 +81,13 @@ class _LoginPageState extends State<LoginPage> {
         RoleCache.set(existingRole);
         await sessionController.hydrateRole();
         if (!mounted) return;
-        context.go(existingRole == 'runner' ? '/runner/jobs' : '/diner/browse');
+        context.go(
+          existingRole == 'admin'
+              ? '/ops'
+              : existingRole == 'runner'
+                  ? '/runner/jobs'
+                  : '/diner/browse',
+        );
         return;
       }
 

@@ -14,6 +14,7 @@ import 'features/diner/restaurant_page.dart';
 import 'features/runner/jobs_page.dart';
 import 'features/runner/runner_active_job_page.dart';
 import 'features/runner/runner_shell.dart';
+import 'features/ops/ops_page.dart';
 import 'features/shared/rating_page.dart';
 
 final _rootNavigatorKey = GlobalKey<NavigatorState>();
@@ -39,6 +40,12 @@ final appRouter = GoRouter(
       return path == '/role-select' ? null : '/role-select';
     }
 
+    if (role == 'admin' && path != '/ops') {
+      return '/ops';
+    }
+    if (role != 'admin' && path.startsWith('/ops')) {
+      return role == 'runner' ? '/runner/jobs' : '/diner/browse';
+    }
     if (role == 'diner' && path.startsWith('/runner')) {
       return '/diner/browse';
     }
@@ -47,6 +54,7 @@ final appRouter = GoRouter(
     }
 
     if (path == '/login' || path == '/role-select') {
+      if (role == 'admin') return '/ops';
       return role == 'runner' ? '/runner/jobs' : '/diner/browse';
     }
 
@@ -54,6 +62,7 @@ final appRouter = GoRouter(
   },
   routes: [
     GoRoute(path: '/login', builder: (_, _) => const LoginPage()),
+    GoRoute(path: '/ops', builder: (_, _) => const OpsPage()),
     GoRoute(path: '/role-select', builder: (_, _) => const RoleSelectPage()),
     ShellRoute(
       builder: (context, state, child) => DinerShell(child: child),

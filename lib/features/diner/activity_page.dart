@@ -13,7 +13,7 @@ class DinerActivityPage extends StatefulWidget {
 }
 
 class _DinerActivityPageState extends State<DinerActivityPage> {
-  late Future<List<Map<String, dynamic>>> _future;
+  late Future<_ActivityData> _future;
 
   @override
   void initState() {
@@ -21,14 +21,37 @@ class _DinerActivityPageState extends State<DinerActivityPage> {
     _future = _load();
   }
 
-  Future<List<Map<String, dynamic>>> _load() async {
+  Future<_ActivityData> _load() async {
     final uid = Supabase.instance.client.auth.currentUser!.id;
     final rows = await Supabase.instance.client
         .from('bookings')
-        .select('id, status, created_at, restaurants(name, address)')
+        .select('id, status, refund_status, created_at, restaurants(name, address)')
         .eq('diner_id', uid)
         .order('created_at', ascending: false);
-    return List<Map<String, dynamic>>.from(rows);
+    final notices = await Supabase.instance.client
+        .from('notifications')
+        .select('id, booking_id, title, body, read_at, created_at')
+        .order('created_at', ascending: false)
+        .limit(20);
+    return _ActivityData(
+      bookings: List<Map<String, dynamic>>.from(rows),
+      notifications: List<Map<String, dynamic>>.from(notices),
+    );
+  }
+
+  Future<void> _openNotice(Map<String, dynamic> notice) async {
+    if (notice['read_at'] == null) {
+      await Supabase.instance.client.rpc('mark_notification_read', params: {
+        'p_notification_id': notice['id'],
+      });
+    }
+    final bookingId = notice['booking_id'] as String?;
+    if (bookingId != null && mounted) {
+      context.push('/diner/booking/$bookingId');
+    }
+    if (mounted) {
+      setState(() => _future = _load());
+    }
   }
 
   @override
@@ -37,64 +60,105 @@ class _DinerActivityPageState extends State<DinerActivityPage> {
       backgroundColor: AppTheme.bgGray,
       appBar: AppBar(title: const Text('Activity')),
       body: PhoneShell(
-        child: FutureBuilder<List<Map<String, dynamic>>>(
+        child: FutureBuilder<_ActivityData>(
           future: _future,
           builder: (context, snapshot) {
             if (!snapshot.hasData) {
               return const Center(child: CircularProgressIndicator());
             }
-            final rows = snapshot.data!;
-            if (rows.isEmpty) {
-              return const Center(
-                child: Text('No relays yet. Book a table to get started.'),
-              );
-            }
-            return ListView.separated(
+            final data = snapshot.data!;
+            return ListView(
               padding: const EdgeInsets.all(16),
-              itemCount: rows.length,
-              separatorBuilder: (_, _) => const SizedBox(height: 12),
-              itemBuilder: (context, i) {
-                final booking = rows[i];
-                final restaurant = booking['restaurants'] as Map<String, dynamic>?;
-                return SurfaceCard(
-                  onTap: () => context.push('/diner/booking/${booking['id']}'),
-                  child: Row(
-                    children: [
-                      Container(
-                        width: 48,
-                        height: 48,
-                        decoration: BoxDecoration(
-                          color: AppTheme.lightGreen,
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: const Icon(Icons.receipt_long, color: AppTheme.primaryGreen),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
+              children: [
+                if (data.notifications.isNotEmpty) ...[
+                  const Text('Updates', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+                  const SizedBox(height: 12),
+                  ...data.notifications.map((notice) {
+                    final unread = notice['read_at'] == null;
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: SurfaceCard(
+                        onTap: () => _openNotice(notice),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              restaurant?['name'] as String? ?? 'Booking',
-                              style: const TextStyle(fontWeight: FontWeight.w700),
+                              notice['title'] as String? ?? 'Update',
+                              style: TextStyle(
+                                fontWeight: unread ? FontWeight.w800 : FontWeight.w600,
+                              ),
                             ),
                             const SizedBox(height: 4),
                             Text(
-                              prettyStatus(booking['status'] as String? ?? ''),
+                              notice['body'] as String? ?? '',
                               style: const TextStyle(color: AppTheme.textGray, fontSize: 12),
                             ),
                           ],
                         ),
                       ),
-                      const Icon(Icons.chevron_right, color: AppTheme.textGray),
-                    ],
-                  ),
-                );
-              },
+                    );
+                  }),
+                  const SizedBox(height: 8),
+                ],
+                const Text('Relays', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+                const SizedBox(height: 12),
+                if (data.bookings.isEmpty)
+                  const SurfaceCard(child: Text('No relays yet. Book a table to get started.')),
+                ...data.bookings.map((booking) {
+                  final restaurant = booking['restaurants'] as Map<String, dynamic>?;
+                  final refund = booking['refund_status'] as String?;
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: SurfaceCard(
+                      onTap: () => context.push('/diner/booking/${booking['id']}'),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 48,
+                            height: 48,
+                            decoration: BoxDecoration(
+                              color: AppTheme.lightGreen,
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: const Icon(Icons.receipt_long, color: AppTheme.primaryGreen),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  restaurant?['name'] as String? ?? 'Booking',
+                                  style: const TextStyle(fontWeight: FontWeight.w700),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  [
+                                    prettyStatus(booking['status'] as String? ?? ''),
+                                    if (refund != null && refund != 'none') prettyStatus(refund),
+                                  ].join(' · '),
+                                  style: const TextStyle(color: AppTheme.textGray, fontSize: 12),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const Icon(Icons.chevron_right, color: AppTheme.textGray),
+                        ],
+                      ),
+                    ),
+                  );
+                }),
+              ],
             );
           },
         ),
       ),
     );
   }
+}
+
+class _ActivityData {
+  final List<Map<String, dynamic>> bookings;
+  final List<Map<String, dynamic>> notifications;
+  const _ActivityData({required this.bookings, required this.notifications});
 }

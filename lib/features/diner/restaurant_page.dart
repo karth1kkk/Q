@@ -168,6 +168,12 @@ class _RestaurantPageState extends State<RestaurantPage> {
                       runSpacing: 8,
                       children: [
                         if (sample) const StatusPill(label: 'Sample venue'),
+                        if (restaurant['confirmation_required'] == true)
+                          const StatusPill(
+                            label: 'Needs restaurant confirmation',
+                            color: AppTheme.textDark,
+                            background: AppTheme.bgGray,
+                          ),
                         if (_queueEnabled) StatusPill(label: 'Queue Relay · ~$queue min'),
                         if (_preorderEnabled)
                           const StatusPill(

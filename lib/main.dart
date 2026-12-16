@@ -17,6 +17,11 @@ Future<void> main() async {
   await Supabase.initialize(
     url: dotenv.env['SUPABASE_URL']!,
     publishableKey: dotenv.env['SUPABASE_ANON_KEY']!,
+    authOptions: const FlutterAuthClientOptions(
+      persistSession: true,
+      autoRefreshToken: true,
+      detectSessionInUri: true,
+    ),
   );
 
   final stripeKey = dotenv.env['STRIPE_PUBLISHABLE_KEY'];

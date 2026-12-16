@@ -25,14 +25,24 @@ String userFacingError(Object error) {
 
 String _authMessage(String message) {
   final lower = message.toLowerCase();
+  if (lower.contains('email') && (lower.contains('invalid') || lower.contains('validate'))) {
+    return 'Please enter a valid email address';
+  }
   if (lower.contains('otp') ||
       lower.contains('token') ||
-      lower.contains('invalid') ||
-      lower.contains('expired')) {
+      ((lower.contains('invalid') || lower.contains('expired')) &&
+          (lower.contains('code') || lower.contains('otp') || lower.contains('token')))) {
     return 'That code is invalid or has expired. Request a new one.';
   }
   if (lower.contains('rate') || lower.contains('too many')) {
     return 'Too many attempts. Wait a moment and try again.';
+  }
+  if (lower.contains('provider is not enabled') ||
+      lower.contains('unsupported provider')) {
+    return 'Google sign-in is not connected on this computer yet. Use email for now.';
+  }
+  if (lower.contains('access_denied') || lower.contains('cancelled')) {
+    return 'Google sign-in was cancelled. Try again when you are ready.';
   }
   if (message.trim().isEmpty) {
     return 'Sign-in failed. Please try again.';

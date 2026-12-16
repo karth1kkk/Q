@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'auth_flow.dart';
 import 'role_cache.dart';
 
 class SessionController extends ChangeNotifier {
@@ -13,6 +14,7 @@ class SessionController extends ChangeNotifier {
     Supabase.instance.client.auth.onAuthStateChange.listen((data) async {
       if (data.event == AuthChangeEvent.signedOut) {
         RoleCache.clear();
+        await PendingLoginRole.clear();
         ready = true;
         notifyListeners();
         return;
@@ -54,9 +56,13 @@ class SessionController extends ChangeNotifier {
         .maybeSingle();
     final role = row?['role'] as String?;
     if (role == null || role.isEmpty) {
-      RoleCache.clear();
+      final assigned = await AuthFlow.finishAfterSignIn();
+      if (assigned == null) {
+        RoleCache.clear();
+      }
     } else {
       RoleCache.set(role);
+      await PendingLoginRole.clear();
     }
   }
 }

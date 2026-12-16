@@ -24,9 +24,12 @@ class _RoleSelectPageState extends State<RoleSelectPage> {
       final user = Supabase.instance.client.auth.currentUser;
       if (user == null) throw Exception('Not logged in');
 
+      final metadata = user.userMetadata ?? const <String, dynamic>{};
       await Supabase.instance.client.from('users').upsert({
         'id': user.id,
+        'email': user.email,
         'phone': user.phone,
+        'name': metadata['full_name'] ?? metadata['name'],
         'role': role,
       });
 

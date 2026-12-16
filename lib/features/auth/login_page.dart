@@ -2,8 +2,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../core/auth_flow.dart';
 import '../../core/errors.dart';
-import '../../core/role_cache.dart';
 import '../../core/session.dart';
 import '../../core/theme.dart';
 import '../../core/ui.dart';
@@ -21,8 +21,63 @@ class _LoginPageState extends State<LoginPage> {
 
   String _selectedRole = 'diner';
   bool _codeSent = false;
+  bool _emailOpen = false;
   bool _loading = false;
+  bool _googleReady = false;
+  bool _checkingGoogle = true;
   String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    final callbackError = AuthFlow.callbackError();
+    if (callbackError != null) {
+      _error = userFacingError(AuthException(callbackError));
+    }
+    _loadGoogleAvailability();
+  }
+
+  Future<void> _loadGoogleAvailability() async {
+    final enabled = await AuthFlow.googleEnabled();
+    if (!mounted) return;
+    setState(() {
+      _googleReady = enabled;
+      _checkingGoogle = false;
+    });
+  }
+
+  Future<void> _continueWithGoogle() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+
+    try {
+      if (!_googleReady) {
+        setState(() {
+          _error =
+              'Google sign-in is not connected on this computer yet. Use email for now. After that you stay signed in.';
+        });
+        return;
+      }
+
+      await PendingLoginRole.save(_selectedRole);
+      final launched = await Supabase.instance.client.auth.signInWithOAuth(
+        OAuthProvider.google,
+        redirectTo: AuthFlow.oauthRedirectTo(),
+        queryParams: const {
+          'prompt': 'select_account',
+        },
+      );
+      if (!launched && mounted) {
+        setState(() => _error = 'Google sign-in could not be opened. Try again.');
+      }
+    } catch (e) {
+      if (mounted) setState(() => _error = userFacingError(e));
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
 
   Future<void> _sendOtp() async {
     final email = _emailController.text.trim();
@@ -37,6 +92,7 @@ class _LoginPageState extends State<LoginPage> {
     });
 
     try {
+      await PendingLoginRole.save(_selectedRole);
       await Supabase.instance.client.auth.signInWithOtp(
         email: email,
         shouldCreateUser: true,
@@ -67,46 +123,14 @@ class _LoginPageState extends State<LoginPage> {
         return;
       }
 
-      final userId = response.session!.user.id;
-      final existing = await Supabase.instance.client
-          .from('users')
-          .select('role')
-          .eq('id', userId)
-          .maybeSingle();
-
-      final existingRole = existing?['role'] as String?;
-
-      if (existingRole != null) {
-        RoleCache.set(existingRole);
-        await sessionController.hydrateRole();
-        if (!mounted) return;
-        context.go(
-          existingRole == 'admin'
-              ? '/ops'
-              : existingRole == 'runner'
-                  ? '/runner/jobs'
-                  : '/diner/browse',
-        );
+      final role = await AuthFlow.finishAfterSignIn(preferredRole: _selectedRole);
+      await sessionController.hydrateRole();
+      if (!mounted) return;
+      if (role == null) {
+        context.go('/role-select');
         return;
       }
-
-      await Supabase.instance.client.from('users').upsert({
-        'id': userId,
-        'email': response.session!.user.email,
-        'role': _selectedRole,
-      });
-
-      if (_selectedRole == 'runner') {
-        await Supabase.instance.client
-            .from('runner_profiles')
-            .upsert({'user_id': userId});
-      }
-
-      RoleCache.set(_selectedRole);
-      await sessionController.hydrateRole();
-
-      if (!mounted) return;
-      context.go(_selectedRole == 'runner' ? '/runner/jobs' : '/diner/browse');
+      context.go(AuthFlow.homeForRole(role));
     } catch (e) {
       setState(() => _error = userFacingError(e));
     } finally {
@@ -148,7 +172,7 @@ class _LoginPageState extends State<LoginPage> {
                   ),
                   SizedBox(height: 8),
                   Text(
-                    'Your time is worth more than waiting.',
+                    'Sign in once. Stay signed in on this device.',
                     style: TextStyle(color: Colors.white, fontSize: 15),
                   ),
                 ],
@@ -161,7 +185,7 @@ class _LoginPageState extends State<LoginPage> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Text(
-                      _codeSent ? 'Enter your login code' : 'Get started',
+                      _codeSent ? 'Enter your login code' : 'Welcome',
                       style: const TextStyle(
                         fontSize: 22,
                         fontWeight: FontWeight.w800,
@@ -172,7 +196,7 @@ class _LoginPageState extends State<LoginPage> {
                     Text(
                       _codeSent
                           ? 'We sent a 6-digit code to ${_emailController.text}. Check Mailpit while testing locally.'
-                          : 'Choose how you want to use Table Relay today.',
+                          : 'Continue with Google, or use email once. You will not need to sign in again unless you sign out.',
                       style: const TextStyle(color: AppTheme.textGray),
                     ),
                     const SizedBox(height: 24),
@@ -205,34 +229,82 @@ class _LoginPageState extends State<LoginPage> {
                         ],
                       ),
                       const SizedBox(height: 20),
-                      TextField(
-                        controller: _emailController,
-                        keyboardType: TextInputType.emailAddress,
-                        enabled: !_loading,
-                        decoration: const InputDecoration(
-                          labelText: 'Email address',
-                          hintText: 'you@example.com',
-                          prefixIcon: Icon(Icons.email_outlined),
+                      OutlinedButton(
+                        onPressed: _loading || _checkingGoogle ? null : _continueWithGoogle,
+                        style: OutlinedButton.styleFrom(
+                          minimumSize: const Size.fromHeight(52),
+                          foregroundColor: AppTheme.textDark,
+                          side: const BorderSide(color: AppTheme.line),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          textStyle: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 16),
-                      ElevatedButton(
-                        onPressed: _loading ? null : _sendOtp,
-                        child: _loading
+                        child: _loading && !_emailOpen
                             ? const SizedBox(
                                 height: 20,
                                 width: 20,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  color: Colors.white,
-                                ),
+                                child: CircularProgressIndicator(strokeWidth: 2),
                               )
-                            : Text(
-                                _selectedRole == 'runner'
-                                    ? 'Continue as Runner'
-                                    : 'Continue as Diner',
+                            : const Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  _GoogleMark(),
+                                  SizedBox(width: 10),
+                                  Text('Continue with Google'),
+                                ],
                               ),
                       ),
+                      const SizedBox(height: 12),
+                      const Text(
+                        'Google keeps you signed in the way Grab does. Use the same account next time and Table Relay opens straight away.',
+                        style: TextStyle(color: AppTheme.textGray, fontSize: 13),
+                        textAlign: TextAlign.center,
+                      ),
+                      const SizedBox(height: 20),
+                      if (!_emailOpen)
+                        TextButton(
+                          onPressed: _loading
+                              ? null
+                              : () => setState(() {
+                                    _emailOpen = true;
+                                    _error = null;
+                                  }),
+                          child: const Text('Use email instead'),
+                        )
+                      else ...[
+                        TextField(
+                          controller: _emailController,
+                          keyboardType: TextInputType.emailAddress,
+                          enabled: !_loading,
+                          decoration: const InputDecoration(
+                            labelText: 'Email address',
+                            hintText: 'you@example.com',
+                            prefixIcon: Icon(Icons.email_outlined),
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                        ElevatedButton(
+                          onPressed: _loading ? null : _sendOtp,
+                          child: _loading
+                              ? const SizedBox(
+                                  height: 20,
+                                  width: 20,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: Colors.white,
+                                  ),
+                                )
+                              : Text(
+                                  _selectedRole == 'runner'
+                                      ? 'Continue as Runner'
+                                      : 'Continue as Diner',
+                                ),
+                        ),
+                      ],
                     ] else ...[
                       TextField(
                         controller: _otpController,
@@ -302,6 +374,32 @@ class _LoginPageState extends State<LoginPage> {
   }
 }
 
+class _GoogleMark extends StatelessWidget {
+  const _GoogleMark();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 22,
+      height: 22,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(11),
+        border: Border.all(color: AppTheme.line),
+      ),
+      child: const Text(
+        'G',
+        style: TextStyle(
+          fontWeight: FontWeight.w800,
+          fontSize: 13,
+          color: Color(0xFF4285F4),
+        ),
+      ),
+    );
+  }
+}
+
 class _RoleTile extends StatelessWidget {
   final String label;
   final String subtitle;
@@ -338,7 +436,7 @@ class _RoleTile extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Icon(icon, color: selected ? AppTheme.primaryGreen : AppTheme.textGray),
-                    const SizedBox(height: 8),
+              const SizedBox(height: 8),
               Text(
                 label,
                 style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16),

@@ -9,7 +9,10 @@ import 'core/theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await dotenv.load();
+  await dotenv.load(
+    fileName: '.env',
+    overrideWithFiles: ['.env.local'],
+  );
 
   await Supabase.initialize(
     url: dotenv.env['SUPABASE_URL']!,

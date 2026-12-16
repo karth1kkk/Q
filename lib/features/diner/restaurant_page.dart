@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../core/errors.dart';
+import '../../core/test_location.dart';
 import '../../core/theme.dart';
 import '../../core/ui.dart';
 
@@ -35,6 +37,10 @@ class _RestaurantPageState extends State<RestaurantPage> {
   int get _maxParty => (_restaurant?['max_party_size'] as num?)?.toInt() ?? 8;
 
   Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
     try {
       final restaurant = await Supabase.instance.client
           .from('restaurants')
@@ -57,7 +63,7 @@ class _RestaurantPageState extends State<RestaurantPage> {
       });
     } catch (e) {
       setState(() {
-        _error = '$e';
+        _error = userFacingError(e);
         _loading = false;
       });
     }
@@ -105,10 +111,8 @@ class _RestaurantPageState extends State<RestaurantPage> {
       });
       if (!mounted) return;
       context.go('/diner/booking/${result['booking_id']}');
-    } on PostgrestException catch (e) {
-      setState(() => _error = e.message);
     } catch (e) {
-      setState(() => _error = '$e');
+      setState(() => _error = userFacingError(e));
     } finally {
       if (mounted) setState(() => _submitting = false);
     }
@@ -120,7 +124,15 @@ class _RestaurantPageState extends State<RestaurantPage> {
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
     if (_restaurant == null) {
-      return Scaffold(body: Center(child: Text(_error ?? 'Restaurant not found')));
+      return Scaffold(
+        appBar: AppBar(),
+        body: Center(
+          child: ErrorPanel(
+            message: _error ?? 'Restaurant not found',
+            onRetry: _load,
+          ),
+        ),
+      );
     }
 
     final restaurant = _restaurant!;
@@ -162,6 +174,12 @@ class _RestaurantPageState extends State<RestaurantPage> {
                       restaurant['address'] as String? ?? '',
                       style: const TextStyle(color: AppTheme.textGray),
                     ),
+                    if (TestLocation.enabled) ...[
+                      const SizedBox(height: 12),
+                      TestLocationBanner(
+                        message: 'Test mode: you and the runner are at ${restaurant['name'] ?? 'this restaurant'}.',
+                      ),
+                    ],
                     const SizedBox(height: 12),
                     Wrap(
                       spacing: 8,
@@ -195,9 +213,11 @@ class _RestaurantPageState extends State<RestaurantPage> {
                     Text(procedure, style: const TextStyle(color: AppTheme.textGray, height: 1.4)),
                     if (restaurant['confirmation_required'] == true) ...[
                       const SizedBox(height: 8),
-                      const Text(
-                        'Operations will confirm this request with the restaurant before a runner is sent.',
-                        style: TextStyle(color: AppTheme.textGray, height: 1.4),
+                      Text(
+                        TestLocation.skipRestaurantConfirmation
+                            ? 'Local testing will skip restaurant confirmation after payment.'
+                            : 'Operations will confirm this request with the restaurant before a runner is sent.',
+                        style: const TextStyle(color: AppTheme.textGray, height: 1.4),
                       ),
                     ],
                   ],

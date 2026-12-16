@@ -453,6 +453,12 @@ enabled = true
 verify_jwt = false
 import_map = "./functions/refund-payment/deno.json"
 entrypoint = "./functions/refund-payment/index.ts"
+
+[functions.skip-restaurant-confirmation]
+enabled = true
+verify_jwt = false
+import_map = "./functions/skip-restaurant-confirmation/deno.json"
+entrypoint = "./functions/skip-restaurant-confirmation/index.ts"
 # Specifies static files to be bundled with the function. Supports glob patterns.
 # For example, if you want to serve static HTML pages in your function:
 # static_files = [ "./functions/create-payment/*.html" ]

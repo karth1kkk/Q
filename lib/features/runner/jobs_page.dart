@@ -3,7 +3,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../core/errors.dart';
+import '../../core/live_updates.dart';
 import '../../core/location_service.dart';
+import '../../core/test_location.dart';
 import '../../core/theme.dart';
 import '../../core/ui.dart';
 
@@ -15,27 +18,40 @@ class RunnerJobsPage extends StatefulWidget {
 }
 
 class _RunnerJobsPageState extends State<RunnerJobsPage> {
-  Future<_RunnerJobsData>? _jobsFuture;
+  _RunnerJobsData? _jobs;
+  Object? _jobsError;
   bool _accepting = false;
   Position? _position;
+  late final LiveUpdates _live;
 
   @override
   void initState() {
     super.initState();
     LocationService.start();
+    _live = LiveUpdates(onChange: _loadJobs);
     _loadJobs();
+    _live.start();
   }
 
   @override
   void dispose() {
+    _live.stop();
     LocationService.stop();
     super.dispose();
   }
 
-  void _loadJobs() {
-    setState(() {
-      _jobsFuture = _fetchJobs();
-    });
+  Future<void> _loadJobs() async {
+    try {
+      final data = await _fetchJobs();
+      if (!mounted) return;
+      setState(() {
+        _jobs = data;
+        _jobsError = null;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _jobsError = e);
+    }
   }
 
   Future<_RunnerJobsData> _fetchJobs() async {
@@ -63,7 +79,7 @@ class _RunnerJobsPageState extends State<RunnerJobsPage> {
 
     _position = await LocationService.lastKnown();
     final availableJobs = List<Map<String, dynamic>>.from(available);
-    if (_position != null) {
+    if (_position != null && !TestLocation.enabled) {
       availableJobs.removeWhere((job) {
         final restaurant = (job['bookings'] as Map<String, dynamic>?)?['restaurants'] as Map<String, dynamic>?;
         final lat = (restaurant?['lat'] as num?)?.toDouble();
@@ -103,7 +119,10 @@ class _RunnerJobsPageState extends State<RunnerJobsPage> {
 
     setState(() => _accepting = true);
     try {
-      final pos = await LocationService.getCurrent();
+      final pos = await LocationService.getCurrent(
+        nearLat: (restaurant?['lat'] as num?)?.toDouble(),
+        nearLng: (restaurant?['lng'] as num?)?.toDouble(),
+      );
       final result = await Supabase.instance.client.rpc('accept_job', params: {
         'p_job_id': job['id'],
         'p_lat': pos.latitude,
@@ -116,15 +135,10 @@ class _RunnerJobsPageState extends State<RunnerJobsPage> {
         SnackBar(content: Text('Accepted $name ($distance m away)')),
       );
       context.go('/runner/active/${job['id']}');
-    } on PostgrestException catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.message), backgroundColor: Colors.red.shade700),
-      );
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Failed: $e')),
+        SnackBar(content: Text(userFacingError(e)), backgroundColor: Colors.red.shade700),
       );
     } finally {
       if (mounted) setState(() => _accepting = false);
@@ -149,12 +163,11 @@ class _RunnerJobsPageState extends State<RunnerJobsPage> {
       backgroundColor: AppTheme.bgGray,
       body: PhoneShell(
         child: RefreshIndicator(
-          onRefresh: () async => _loadJobs(),
+          onRefresh: _loadJobs,
           color: AppTheme.primaryGreen,
-          child: FutureBuilder<_RunnerJobsData>(
-            future: _jobsFuture,
-            builder: (context, snapshot) {
-              final waiting = snapshot.connectionState == ConnectionState.waiting;
+          child: Builder(
+            builder: (context) {
+              final waiting = _jobs == null && _jobsError == null;
               return CustomScrollView(
                 physics: const AlwaysScrollableScrollPhysics(),
                 slivers: [
@@ -190,18 +203,31 @@ class _RunnerJobsPageState extends State<RunnerJobsPage> {
                             'Accept nearby restaurant-approved jobs and earn the quoted payout.',
                             style: TextStyle(color: Colors.white),
                           ),
+                          if (TestLocation.enabled) ...[
+                            const SizedBox(height: 12),
+                            const TestLocationBanner(
+                              message: 'Test mode: you are at the same location as the diner and restaurant.',
+                            ),
+                          ],
                         ],
                       ),
                     ),
                   ),
                   if (waiting)
                     const SliverFillRemaining(child: Center(child: CircularProgressIndicator()))
-                  else if (snapshot.hasError)
-                    SliverFillRemaining(child: Center(child: Text('Error: ${snapshot.error}')))
+                  else if (_jobsError != null && _jobs == null)
+                    SliverFillRemaining(
+                      child: Center(
+                        child: ErrorPanel(
+                          message: userFacingError(_jobsError!),
+                          onRetry: _loadJobs,
+                        ),
+                      ),
+                    )
                   else
                     SliverToBoxAdapter(
                       child: _JobsBody(
-                        data: snapshot.data ?? const _RunnerJobsData(available: [], active: []),
+                        data: _jobs ?? const _RunnerJobsData(available: [], active: []),
                         accepting: _accepting,
                         restaurantName: _restaurantName,
                         restaurantAddress: _restaurantAddress,

@@ -29,7 +29,7 @@ Deno.serve(async (req) => {
       return json({ error: "Unauthorized" }, 401);
     }
 
-    const { bookingId, paymentIntentId, sessionId } = await req.json();
+    const { bookingId, paymentIntentId, sessionId, skipRestaurantConfirmation } = await req.json();
     if (!bookingId || (!paymentIntentId && !sessionId)) {
       return json({ error: "bookingId and paymentIntentId or sessionId are required" }, 400);
     }
@@ -93,6 +93,18 @@ Deno.serve(async (req) => {
     });
     if (error) {
       return json({ error: error.message }, 500);
+    }
+
+    const supabaseUrl = `${Deno.env.get("SUPABASE_URL") ?? ""} ${Deno.env.get("SUPABASE_DB_URL") ?? ""}`;
+    const local = /127\.0\.0\.1|localhost|kong|host\.docker\.internal/.test(supabaseUrl);
+    if (skipRestaurantConfirmation === true && local && data?.status === "awaiting_restaurant") {
+      const { data: skipped, error: skipError } = await admin.rpc("skip_restaurant_confirmation", {
+        p_booking_id: bookingId,
+      });
+      if (skipError) {
+        return json({ error: skipError.message }, 500);
+      }
+      return json(skipped);
     }
     return json(data);
   } catch (error) {

@@ -31,23 +31,33 @@ class SessionController extends ChangeNotifier {
     }
 
     try {
-      final row = await Supabase.instance.client
-          .from('users')
-          .select('role')
-          .eq('id', user.id)
-          .maybeSingle();
-      final role = row?['role'] as String?;
-      if (role == null || role.isEmpty) {
-        RoleCache.clear();
-      } else {
-        RoleCache.set(role);
-      }
+      await _readRole(user.id);
     } catch (_) {
-      RoleCache.clear();
+      try {
+        await Future<void>.delayed(const Duration(milliseconds: 400));
+        await _readRole(user.id);
+      } catch (_) {
+        // Keep the last known role so a temporary network error does not
+        // send a signed-in user back to role selection.
+      }
     }
 
     ready = true;
     notifyListeners();
+  }
+
+  Future<void> _readRole(String userId) async {
+    final row = await Supabase.instance.client
+        .from('users')
+        .select('role')
+        .eq('id', userId)
+        .maybeSingle();
+    final role = row?['role'] as String?;
+    if (role == null || role.isEmpty) {
+      RoleCache.clear();
+    } else {
+      RoleCache.set(role);
+    }
   }
 }
 

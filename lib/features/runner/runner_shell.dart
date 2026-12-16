@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../core/errors.dart';
 import '../../core/role_cache.dart';
 import '../../core/theme.dart';
 import '../../core/ui.dart';
@@ -97,7 +98,7 @@ class _RunnerProfilePageState extends State<RunnerProfilePage> {
       await _load();
       setState(() => _message = 'Onboarding details saved. The RM50 deposit is not collected yet.');
     } catch (e) {
-      setState(() => _message = '$e');
+      setState(() => _message = userFacingError(e));
     } finally {
       if (mounted) setState(() => _saving = false);
     }

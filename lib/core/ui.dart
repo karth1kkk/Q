@@ -76,6 +76,70 @@ class SurfaceCard extends StatelessWidget {
   }
 }
 
+class TestLocationBanner extends StatelessWidget {
+  final String message;
+
+  const TestLocationBanner({
+    super.key,
+    this.message = 'Test mode: diner and runner are at the same restaurant location.',
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: AppTheme.lightGreen,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Text(
+        message,
+        style: const TextStyle(
+          color: AppTheme.darkGreen,
+          fontWeight: FontWeight.w700,
+          fontSize: 12,
+        ),
+      ),
+    );
+  }
+}
+
+class ErrorPanel extends StatelessWidget {
+  final String message;
+  final VoidCallback? onRetry;
+
+  const ErrorPanel({
+    super.key,
+    required this.message,
+    this.onRetry,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            message,
+            textAlign: TextAlign.center,
+            style: const TextStyle(color: AppTheme.textDark, height: 1.4),
+          ),
+          if (onRetry != null) ...[
+            const SizedBox(height: 16),
+            ElevatedButton(
+              onPressed: onRetry,
+              child: const Text('Try again'),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
 class StatusPill extends StatelessWidget {
   final String label;
   final Color color;

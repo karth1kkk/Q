@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:geolocator/geolocator.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'test_location.dart';
+
 class LocationService {
   static Timer? _timer;
   static bool _running = false;
@@ -12,9 +14,11 @@ class LocationService {
     if (_running) return;
     _running = true;
 
-    final permission = await Geolocator.checkPermission();
-    if (permission == LocationPermission.denied) {
-      await Geolocator.requestPermission();
+    if (!TestLocation.enabled) {
+      final permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) {
+        await Geolocator.requestPermission();
+      }
     }
 
     _push(); // immediate
@@ -29,9 +33,7 @@ class LocationService {
 
   static Future<void> _push() async {
     try {
-      final pos = await Geolocator.getCurrentPosition(
-        locationSettings: const LocationSettings(accuracy: LocationAccuracy.high),
-      );
+      final pos = await getCurrent();
       await Supabase.instance.client.rpc('update_runner_location', params: {
         'p_lat': pos.latitude,
         'p_lng': pos.longitude,
@@ -42,6 +44,9 @@ class LocationService {
   }
 
   static Future<Position?> lastKnown() async {
+    if (TestLocation.enabled) {
+      return TestLocation.position();
+    }
     try {
       return await Geolocator.getLastKnownPosition();
     } catch (_) {
@@ -49,8 +54,13 @@ class LocationService {
     }
   }
 
-  /// One-shot fetch for the accept flow
-  static Future<Position> getCurrent() async {
+  /// One-shot fetch for the accept and check-in flows.
+  /// In test mode, [nearLat]/[nearLng] place the runner at that restaurant.
+  static Future<Position> getCurrent({double? nearLat, double? nearLng}) async {
+    if (TestLocation.enabled) {
+      return TestLocation.position(lat: nearLat, lng: nearLng);
+    }
+
     final serviceEnabled = await Geolocator.isLocationServiceEnabled();
     if (!serviceEnabled) {
       throw Exception('Turn on location services to continue.');

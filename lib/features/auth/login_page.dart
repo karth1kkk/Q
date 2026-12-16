@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../core/errors.dart';
 import '../../core/role_cache.dart';
 import '../../core/session.dart';
 import '../../core/theme.dart';
@@ -41,10 +42,8 @@ class _LoginPageState extends State<LoginPage> {
         shouldCreateUser: true,
       );
       setState(() => _codeSent = true);
-    } on AuthException catch (e) {
-      setState(() => _error = e.message);
     } catch (e) {
-      setState(() => _error = 'Error: $e');
+      setState(() => _error = userFacingError(e));
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -108,10 +107,8 @@ class _LoginPageState extends State<LoginPage> {
 
       if (!mounted) return;
       context.go(_selectedRole == 'runner' ? '/runner/jobs' : '/diner/browse');
-    } on AuthException catch (e) {
-      setState(() => _error = e.message);
     } catch (e) {
-      setState(() => _error = 'Error: $e');
+      setState(() => _error = userFacingError(e));
     } finally {
       if (mounted) setState(() => _loading = false);
     }

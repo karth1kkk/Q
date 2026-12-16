@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../core/errors.dart';
+import '../../core/test_location.dart';
 import '../../core/theme.dart';
 import '../../core/ui.dart';
 
@@ -80,6 +82,12 @@ class _DinerBrowsePageState extends State<DinerBrowsePage> {
                         'Restaurant-approved queue help and pre-order coordination.',
                         style: TextStyle(color: Colors.white),
                       ),
+                      if (TestLocation.enabled) ...[
+                        const SizedBox(height: 12),
+                        const TestLocationBanner(
+                          message: 'Test mode: you are at the same location as the runner.',
+                        ),
+                      ],
                       const SizedBox(height: 16),
                       TextField(
                         onChanged: (value) => setState(() => _query = value.trim().toLowerCase()),
@@ -138,9 +146,9 @@ class _DinerBrowsePageState extends State<DinerBrowsePage> {
                       );
                     }
                     if (snapshot.hasError) {
-                      return Padding(
-                        padding: const EdgeInsets.all(24),
-                        child: Text('Could not load restaurants: ${snapshot.error}'),
+                      return ErrorPanel(
+                        message: userFacingError(snapshot.error!),
+                        onRetry: _loadRestaurants,
                       );
                     }
 

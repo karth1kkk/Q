@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../core/errors.dart';
 import '../../core/role_cache.dart';
 import '../../core/theme.dart';
 import '../../core/ui.dart';
@@ -51,7 +52,7 @@ class _RatingPageState extends State<RatingPage> {
       if (!mounted) return;
       context.go(RoleCache.isRunner ? '/runner/jobs' : '/diner/browse');
     } catch (e) {
-      setState(() => _error = '$e');
+      setState(() => _error = userFacingError(e));
     } finally {
       if (mounted) setState(() => _saving = false);
     }

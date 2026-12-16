@@ -14,8 +14,8 @@ Deno.serve(async (req) => {
   let event: Stripe.Event;
   try {
     event = await stripe.webhooks.constructEventAsync(body, signature, webhookSecret);
-  } catch (error) {
-    return new Response(`Invalid signature: ${error}`, { status: 400 });
+  } catch (_error) {
+    return new Response("Invalid signature", { status: 400 });
   }
 
   const admin = createClient(

@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../core/errors.dart';
+import '../../core/live_updates.dart';
 import '../../core/theme.dart';
 import '../../core/ui.dart';
 
@@ -13,12 +15,36 @@ class DinerActivityPage extends StatefulWidget {
 }
 
 class _DinerActivityPageState extends State<DinerActivityPage> {
-  late Future<_ActivityData> _future;
+  late final LiveUpdates _live;
+  _ActivityData? _data;
+  Object? _error;
 
   @override
   void initState() {
     super.initState();
-    _future = _load();
+    _reload();
+    _live = LiveUpdates(onChange: _reload);
+    _live.start(watchNotifications: true);
+  }
+
+  @override
+  void dispose() {
+    _live.stop();
+    super.dispose();
+  }
+
+  Future<void> _reload() async {
+    try {
+      final data = await _load();
+      if (mounted) {
+        setState(() {
+          _data = data;
+          _error = null;
+        });
+      }
+    } catch (e) {
+      if (mounted) setState(() => _error = e);
+    }
   }
 
   Future<_ActivityData> _load() async {
@@ -40,17 +66,22 @@ class _DinerActivityPageState extends State<DinerActivityPage> {
   }
 
   Future<void> _openNotice(Map<String, dynamic> notice) async {
-    if (notice['read_at'] == null) {
-      await Supabase.instance.client.rpc('mark_notification_read', params: {
-        'p_notification_id': notice['id'],
-      });
-    }
-    final bookingId = notice['booking_id'] as String?;
-    if (bookingId != null && mounted) {
-      context.push('/diner/booking/$bookingId');
-    }
-    if (mounted) {
-      setState(() => _future = _load());
+    try {
+      if (notice['read_at'] == null) {
+        await Supabase.instance.client.rpc('mark_notification_read', params: {
+          'p_notification_id': notice['id'],
+        });
+      }
+      final bookingId = notice['booking_id'] as String?;
+      if (bookingId != null && mounted) {
+        context.push('/diner/booking/$bookingId');
+      }
+      if (mounted) await _reload();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(userFacingError(e))),
+      );
     }
   }
 
@@ -62,28 +93,27 @@ class _DinerActivityPageState extends State<DinerActivityPage> {
       body: PhoneShell(
         child: RefreshIndicator(
           color: AppTheme.primaryGreen,
-          onRefresh: () async {
-            setState(() => _future = _load());
-            await _future;
-          },
-          child: FutureBuilder<_ActivityData>(
-          future: _future,
-          builder: (context, snapshot) {
-            if (snapshot.hasError) {
+          onRefresh: _reload,
+          child: Builder(
+          builder: (context) {
+            if (_error != null && _data == null) {
               return ListView(
                 physics: const AlwaysScrollableScrollPhysics(),
                 children: [
                   Padding(
                     padding: const EdgeInsets.all(24),
-                    child: Text('Could not load activity: ${snapshot.error}'),
+                    child: ErrorPanel(
+                      message: userFacingError(_error!),
+                      onRetry: _reload,
+                    ),
                   ),
                 ],
               );
             }
-            if (!snapshot.hasData) {
+            if (_data == null) {
               return const Center(child: CircularProgressIndicator());
             }
-            final data = snapshot.data!;
+            final data = _data!;
             return ListView(
               physics: const AlwaysScrollableScrollPhysics(),
               padding: const EdgeInsets.all(16),

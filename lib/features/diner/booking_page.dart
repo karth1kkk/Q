@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_stripe/flutter_stripe.dart';
@@ -8,6 +6,9 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../core/errors.dart';
+import '../../core/live_updates.dart';
+import '../../core/test_location.dart';
 import '../../core/theme.dart';
 import '../../core/ui.dart';
 
@@ -26,20 +27,22 @@ class _BookingPageState extends State<BookingPage> {
   bool _paying = false;
   bool _confirming = false;
   bool _acting = false;
-  Timer? _poll;
+  bool _skippingConfirmation = false;
+  late final LiveUpdates _live;
   final _handoffController = TextEditingController();
 
   @override
   void initState() {
     super.initState();
+    _live = LiveUpdates(onChange: _load);
     _load();
-    _poll = Timer.periodic(const Duration(seconds: 5), (_) => _load());
+    _live.start(bookingId: widget.bookingId, watchNotifications: true);
     WidgetsBinding.instance.addPostFrameCallback((_) => _confirmCheckoutReturn());
   }
 
   @override
   void dispose() {
-    _poll?.cancel();
+    _live.stop();
     _handoffController.dispose();
     super.dispose();
   }
@@ -62,11 +65,12 @@ class _BookingPageState extends State<BookingPage> {
         body: {
           'bookingId': widget.bookingId,
           'sessionId': sessionId,
+          'skipRestaurantConfirmation': TestLocation.skipRestaurantConfirmation,
         },
       );
       await _load();
     } catch (e) {
-      if (mounted) setState(() => _error = '$e');
+      if (mounted) setState(() => _error = userFacingError(e));
     }
   }
 
@@ -89,8 +93,44 @@ class _BookingPageState extends State<BookingPage> {
         _booking = booking;
         _job = jobs.isEmpty ? null : Map<String, dynamic>.from(jobs.first);
       });
+      await _maybeSkipRestaurantConfirmation(booking);
     } catch (e) {
-      if (mounted) setState(() => _error = '$e');
+      if (mounted) setState(() => _error = userFacingError(e));
+    }
+  }
+
+  Future<void> _maybeSkipRestaurantConfirmation(Map<String, dynamic> booking) async {
+    if (!TestLocation.skipRestaurantConfirmation) return;
+    if (booking['status'] != 'awaiting_restaurant') return;
+    if (_skippingConfirmation) return;
+    _skippingConfirmation = true;
+    try {
+      await Supabase.instance.client.functions.invoke(
+        'skip-restaurant-confirmation',
+        body: {'bookingId': widget.bookingId},
+      );
+      if (!mounted) return;
+      final refreshed = await Supabase.instance.client
+          .from('bookings')
+          .select('*, restaurants(name, address, handoff_procedure, confirmation_required, avg_queue_minutes)')
+          .eq('id', widget.bookingId)
+          .single();
+      final jobs = await Supabase.instance.client
+          .from('jobs_client')
+          .select(
+            'id, booking_id, runner_id, status, payout_amount, quoted_payout, ordered_at, receipt_photo_url, service_type',
+          )
+          .eq('booking_id', widget.bookingId)
+          .limit(1);
+      if (!mounted) return;
+      setState(() {
+        _booking = refreshed;
+        _job = jobs.isEmpty ? null : Map<String, dynamic>.from(jobs.first);
+      });
+    } catch (e) {
+      if (mounted) setState(() => _error = userFacingError(e));
+    } finally {
+      _skippingConfirmation = false;
     }
   }
 
@@ -150,11 +190,12 @@ class _BookingPageState extends State<BookingPage> {
         body: {
           'bookingId': widget.bookingId,
           'paymentIntentId': paymentIntentId,
+          'skipRestaurantConfirmation': TestLocation.skipRestaurantConfirmation,
         },
       );
       await _load();
     } catch (e) {
-      setState(() => _error = '$e');
+      setState(() => _error = userFacingError(e));
     } finally {
       if (mounted) setState(() => _paying = false);
     }
@@ -176,10 +217,8 @@ class _BookingPageState extends State<BookingPage> {
         SnackBar(content: Text('Handoff confirmed. Late minutes: ${result['minutes_late']}')),
       );
       context.push('/rate/$jobId');
-    } on PostgrestException catch (e) {
-      setState(() => _error = e.message);
     } catch (e) {
-      setState(() => _error = '$e');
+      setState(() => _error = userFacingError(e));
     } finally {
       if (mounted) setState(() => _confirming = false);
     }
@@ -223,10 +262,8 @@ class _BookingPageState extends State<BookingPage> {
       });
       await _maybeRefund(result['refund_status'] as String?);
       await _load();
-    } on PostgrestException catch (e) {
-      setState(() => _error = e.message);
     } catch (e) {
-      setState(() => _error = '$e');
+      setState(() => _error = userFacingError(e));
     } finally {
       if (mounted) setState(() => _acting = false);
     }
@@ -241,7 +278,7 @@ class _BookingPageState extends State<BookingPage> {
       await _maybeRefund(_booking?['refund_status'] as String?);
       await _load();
     } catch (e) {
-      setState(() => _error = '$e');
+      setState(() => _error = userFacingError(e));
     } finally {
       if (mounted) setState(() => _acting = false);
     }
@@ -279,10 +316,8 @@ class _BookingPageState extends State<BookingPage> {
         'p_reason': reason,
       });
       await _load();
-    } on PostgrestException catch (e) {
-      setState(() => _error = e.message);
     } catch (e) {
-      setState(() => _error = '$e');
+      setState(() => _error = userFacingError(e));
     } finally {
       if (mounted) setState(() => _acting = false);
     }
@@ -394,7 +429,11 @@ class _BookingPageState extends State<BookingPage> {
     if (booking == null) {
       return Scaffold(
         appBar: AppBar(title: const Text('Relay')),
-        body: Center(child: _error == null ? const CircularProgressIndicator() : Text(_error!)),
+        body: Center(
+          child: _error == null
+              ? const CircularProgressIndicator()
+              : ErrorPanel(message: _error!, onRetry: _load),
+        ),
       );
     }
 
@@ -424,6 +463,18 @@ class _BookingPageState extends State<BookingPage> {
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
+            if (TestLocation.enabled) ...[
+              TestLocationBanner(
+                message: 'Test mode: you and the runner are at ${restaurant?['name'] ?? 'this restaurant'}.',
+              ),
+              const SizedBox(height: 12),
+            ],
+            if (TestLocation.skipRestaurantConfirmation) ...[
+              const TestLocationBanner(
+                message: 'Test mode: restaurant confirmation is skipped after payment.',
+              ),
+              const SizedBox(height: 12),
+            ],
             SurfaceCard(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,

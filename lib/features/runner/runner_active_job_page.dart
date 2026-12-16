@@ -6,7 +6,10 @@ import 'package:image_picker/image_picker.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../core/errors.dart';
+import '../../core/live_updates.dart';
 import '../../core/location_service.dart';
+import '../../core/test_location.dart';
 import '../../core/theme.dart';
 import '../../core/ui.dart';
 
@@ -25,14 +28,28 @@ class _RunnerActiveJobPageState extends State<RunnerActiveJobPage> {
   String? _error;
   bool _loading = true;
   bool _acting = false;
+  late final LiveUpdates _live;
 
   @override
   void initState() {
     super.initState();
+    _live = LiveUpdates(onChange: () => _load(silent: true));
     _load();
   }
 
-  Future<void> _load() async {
+  @override
+  void dispose() {
+    _live.stop();
+    super.dispose();
+  }
+
+  Future<void> _load({bool silent = false}) async {
+    if (mounted && !silent) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
     try {
       final job = await Supabase.instance.client
           .from('jobs_client')
@@ -57,10 +74,14 @@ class _RunnerActiveJobPageState extends State<RunnerActiveJobPage> {
         _loading = false;
         _error = null;
       });
+      final bookingId = job['booking_id'] as String?;
+      if (bookingId != null) {
+        _live.start(bookingId: bookingId);
+      }
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _error = '$e';
+        _error = userFacingError(e);
         _loading = false;
       });
     }
@@ -79,10 +100,8 @@ class _RunnerActiveJobPageState extends State<RunnerActiveJobPage> {
     try {
       await action();
       await _load();
-    } on PostgrestException catch (e) {
-      setState(() => _error = e.message);
     } catch (e) {
-      setState(() => _error = '$e');
+      setState(() => _error = userFacingError(e));
     } finally {
       if (mounted) setState(() => _acting = false);
     }
@@ -95,17 +114,19 @@ class _RunnerActiveJobPageState extends State<RunnerActiveJobPage> {
     });
     try {
       await action();
-    } on PostgrestException catch (e) {
-      setState(() => _error = e.message);
     } catch (e) {
-      setState(() => _error = '$e');
+      setState(() => _error = userFacingError(e));
     } finally {
       if (mounted) setState(() => _acting = false);
     }
   }
 
   Future<void> _checkIn() async {
-    final pos = await LocationService.getCurrent();
+    final restaurant = _restaurant;
+    final pos = await LocationService.getCurrent(
+      nearLat: (restaurant?['lat'] as num?)?.toDouble(),
+      nearLng: (restaurant?['lng'] as num?)?.toDouble(),
+    );
     await Supabase.instance.client.rpc('mark_checked_in', params: {
       'p_job_id': widget.jobId,
       'p_lat': pos.latitude,
@@ -274,7 +295,15 @@ class _RunnerActiveJobPageState extends State<RunnerActiveJobPage> {
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
     if (_job == null) {
-      return Scaffold(body: Center(child: Text(_error ?? 'Job not found')));
+      return Scaffold(
+        appBar: AppBar(),
+        body: Center(
+          child: ErrorPanel(
+            message: _error ?? 'Job not found',
+            onRetry: _load,
+          ),
+        ),
+      );
     }
 
     final restaurant = _restaurant;
@@ -303,6 +332,13 @@ class _RunnerActiveJobPageState extends State<RunnerActiveJobPage> {
       body: PhoneShell(
         child: Column(
           children: [
+            if (TestLocation.enabled)
+              const Padding(
+                padding: EdgeInsets.fromLTRB(16, 12, 16, 0),
+                child: TestLocationBanner(
+                  message: 'Test mode: check-in uses this restaurant location.',
+                ),
+              ),
             if (kIsWeb)
               Container(
                 width: double.infinity,

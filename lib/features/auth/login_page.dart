@@ -185,7 +185,7 @@ class _LoginPageState extends State<LoginPage> {
                           Expanded(
                             child: _RoleTile(
                               label: 'Diner',
-                              subtitle: 'Save time dining',
+                              subtitle: 'Queue or pre-order help',
                               icon: Icons.restaurant,
                               selected: _selectedRole == 'diner',
                               onTap: _loading
@@ -197,7 +197,7 @@ class _LoginPageState extends State<LoginPage> {
                           Expanded(
                             child: _RoleTile(
                               label: 'Runner',
-                              subtitle: 'Earn by waiting',
+                              subtitle: 'Approved restaurant jobs',
                               icon: Icons.directions_run,
                               selected: _selectedRole == 'runner',
                               onTap: _loading

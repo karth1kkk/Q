@@ -125,7 +125,7 @@ class _RestaurantPageState extends State<RestaurantPage> {
 
     final restaurant = _restaurant!;
     final queue = restaurant['avg_queue_minutes'] ?? 0;
-    final total = _foodTotal + 14;
+    final total = _foodTotal + kServiceFee;
     final procedure = restaurant['handoff_procedure'] as String? ??
         'Arrive when notified and follow the restaurant handoff procedure.';
     final sample = restaurant['is_sample'] == true;
@@ -190,32 +190,41 @@ class _RestaurantPageState extends State<RestaurantPage> {
                       ],
                     ),
                     const SizedBox(height: 12),
+                    const Text('Handoff procedure', style: TextStyle(fontWeight: FontWeight.w800)),
+                    const SizedBox(height: 6),
                     Text(procedure, style: const TextStyle(color: AppTheme.textGray, height: 1.4)),
+                    if (restaurant['confirmation_required'] == true) ...[
+                      const SizedBox(height: 8),
+                      const Text(
+                        'Operations will confirm this request with the restaurant before a runner is sent.',
+                        style: TextStyle(color: AppTheme.textGray, height: 1.4),
+                      ),
+                    ],
                   ],
                 ),
               ),
             ),
-            if (_queueEnabled && _preorderEnabled)
+            if (_queueEnabled || _preorderEnabled)
               SliverToBoxAdapter(
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-                  child: Row(
+                  child: Column(
                     children: [
-                      Expanded(
-                        child: _ServiceChoice(
+                      if (_queueEnabled)
+                        _ServiceChoice(
                           label: 'Queue Relay',
+                          subtitle: 'Restaurant-approved queue assistance. Food is optional.',
                           selected: _serviceType == 'queue_relay',
                           onTap: () => setState(() => _serviceType = 'queue_relay'),
                         ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: _ServiceChoice(
+                      if (_queueEnabled && _preorderEnabled) const SizedBox(height: 12),
+                      if (_preorderEnabled)
+                        _ServiceChoice(
                           label: 'Pre-order Relay',
+                          subtitle: 'Choose menu items first. A runner coordinates only if this venue needs it.',
                           selected: _serviceType == 'preorder_relay',
                           onTap: () => setState(() => _serviceType = 'preorder_relay'),
                         ),
-                      ),
                     ],
                   ),
                 ),
@@ -257,9 +266,21 @@ class _RestaurantPageState extends State<RestaurantPage> {
                 child: SurfaceCard(
                   child: Column(
                     children: [
-                      _FeeLine(label: 'Convenience fee', value: 12),
-                      _FeeLine(label: 'Booking fee', value: 2),
+                      _FeeLine(label: 'Convenience fee', value: kConvenienceFee),
+                      _FeeLine(label: 'Booking fee', value: kBookingFee),
                       _FeeLine(label: 'Food total', value: _foodTotal),
+                      const Divider(height: 20),
+                      Row(
+                        children: [
+                          const Expanded(child: Text('Quoted total', style: TextStyle(fontWeight: FontWeight.w800))),
+                          Text(money(total), style: const TextStyle(fontWeight: FontWeight.w800)),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      const Text(
+                        'You pay this quoted amount before matching starts. Food is included only if you add items.',
+                        style: TextStyle(color: AppTheme.textGray, fontSize: 12, height: 1.4),
+                      ),
                     ],
                   ),
                 ),
@@ -293,7 +314,7 @@ class _RestaurantPageState extends State<RestaurantPage> {
                                 Text(item['name'] as String, style: const TextStyle(fontWeight: FontWeight.w700)),
                                 const SizedBox(height: 4),
                                 Text(
-                                  'RM${(item['price'] as num).toStringAsFixed(2)}',
+                                  money(item['price'] as num),
                                   style: const TextStyle(color: AppTheme.textGray),
                                 ),
                               ],
@@ -344,11 +365,11 @@ class _RestaurantPageState extends State<RestaurantPage> {
                         Text(
                           _serviceType == 'preorder_relay' && _itemCount == 0
                               ? 'Add items to continue'
-                              : 'Service fee RM14.00 + food',
+                              : 'Service fee ${money(kServiceFee)} + food',
                           style: const TextStyle(color: AppTheme.textGray, fontSize: 12),
                         ),
                         Text(
-                          'RM${total.toStringAsFixed(2)}',
+                          money(total),
                           style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
                         ),
                       ],
@@ -373,21 +394,44 @@ class _RestaurantPageState extends State<RestaurantPage> {
 
 class _ServiceChoice extends StatelessWidget {
   final String label;
+  final String subtitle;
   final bool selected;
   final VoidCallback onTap;
-  const _ServiceChoice({required this.label, required this.selected, required this.onTap});
+  const _ServiceChoice({
+    required this.label,
+    required this.subtitle,
+    required this.selected,
+    required this.onTap,
+  });
 
   @override
   Widget build(BuildContext context) {
     return SurfaceCard(
       onTap: onTap,
-      child: Text(
-        label,
-        textAlign: TextAlign.center,
-        style: TextStyle(
-          fontWeight: FontWeight.w800,
-          color: selected ? AppTheme.primaryGreen : AppTheme.textDark,
-        ),
+      child: Row(
+        children: [
+          Icon(
+            selected ? Icons.radio_button_checked : Icons.radio_button_off,
+            color: selected ? AppTheme.primaryGreen : AppTheme.textGray,
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  label,
+                  style: TextStyle(
+                    fontWeight: FontWeight.w800,
+                    color: selected ? AppTheme.primaryGreen : AppTheme.textDark,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(subtitle, style: const TextStyle(color: AppTheme.textGray, fontSize: 12, height: 1.3)),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -405,7 +449,7 @@ class _FeeLine extends StatelessWidget {
       child: Row(
         children: [
           Expanded(child: Text(label, style: const TextStyle(color: AppTheme.textGray))),
-          Text('RM${value.toStringAsFixed(2)}'),
+          Text(money(value)),
         ],
       ),
     );

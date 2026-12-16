@@ -15,7 +15,7 @@ class DinerBrowsePage extends StatefulWidget {
 class _DinerBrowsePageState extends State<DinerBrowsePage> {
   Future<List<Map<String, dynamic>>>? _future;
   String _query = '';
-  String _filter = 'All';
+  String _filter = 'all';
 
   @override
   void initState() {
@@ -77,7 +77,7 @@ class _DinerBrowsePageState extends State<DinerBrowsePage> {
                       ),
                       const SizedBox(height: 4),
                       const Text(
-                        'Your time is worth more than waiting.',
+                        'Restaurant-approved queue help and pre-order coordination.',
                         style: TextStyle(color: Colors.white),
                       ),
                       const SizedBox(height: 16),
@@ -104,17 +104,24 @@ class _DinerBrowsePageState extends State<DinerBrowsePage> {
                   child: Row(
                     children: [
                       _ServiceTile(
-                        icon: Icons.flash_on,
-                        label: 'Queue Relay',
-                        selected: _filter == 'All',
-                        onTap: () => setState(() => _filter = 'All'),
+                        icon: Icons.groups_outlined,
+                        label: 'All',
+                        selected: _filter == 'all',
+                        onTap: () => setState(() => _filter = 'all'),
                       ),
-                      const SizedBox(width: 12),
+                      const SizedBox(width: 8),
                       _ServiceTile(
-                        icon: Icons.timer,
-                        label: 'Long wait',
-                        selected: _filter == 'Long wait',
-                        onTap: () => setState(() => _filter = 'Long wait'),
+                        icon: Icons.hourglass_bottom,
+                        label: 'Queue',
+                        selected: _filter == 'queue_relay',
+                        onTap: () => setState(() => _filter = 'queue_relay'),
+                      ),
+                      const SizedBox(width: 8),
+                      _ServiceTile(
+                        icon: Icons.restaurant_menu,
+                        label: 'Pre-order',
+                        selected: _filter == 'preorder_relay',
+                        onTap: () => setState(() => _filter = 'preorder_relay'),
                       ),
                     ],
                   ),
@@ -142,9 +149,10 @@ class _DinerBrowsePageState extends State<DinerBrowsePage> {
                       final consented = r['consent_signed_at'] != null || r['is_sample'] == true;
                       final name = (r['name'] as String? ?? '').toLowerCase();
                       final address = (r['address'] as String? ?? '').toLowerCase();
-                      final queue = (r['avg_queue_minutes'] as num?)?.toInt() ?? 0;
                       final matchesQuery = _query.isEmpty || name.contains(_query) || address.contains(_query);
-                      final matchesFilter = _filter == 'All' || queue >= 25;
+                      final matchesFilter = _filter == 'all' ||
+                          (_filter == 'queue_relay' && r['queue_relay_enabled'] == true) ||
+                          (_filter == 'preorder_relay' && r['preorder_enabled'] == true);
                       return listed && consented && matchesQuery && matchesFilter;
                     }).toList();
 
@@ -164,6 +172,11 @@ class _DinerBrowsePageState extends State<DinerBrowsePage> {
                             'Participating restaurants',
                             style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
                           ),
+                          const SizedBox(height: 4),
+                          Text(
+                            'Service fee from ${money(kServiceFee)}. Sample venues are labelled and are not live partners.',
+                            style: const TextStyle(color: AppTheme.textGray, fontSize: 12),
+                          ),
                           const SizedBox(height: 12),
                           ...rows.map((r) {
                             final queueMinutes = (r['avg_queue_minutes'] as num?)?.toInt() ?? 0;
@@ -177,6 +190,7 @@ class _DinerBrowsePageState extends State<DinerBrowsePage> {
                                 queueRelay: r['queue_relay_enabled'] == true,
                                 preorderRelay: r['preorder_enabled'] == true,
                                 sample: r['is_sample'] == true,
+                                confirmationRequired: r['confirmation_required'] == true,
                               ),
                             );
                           }),
@@ -212,15 +226,19 @@ class _ServiceTile extends StatelessWidget {
     return Expanded(
       child: SurfaceCard(
         onTap: onTap,
-        child: Row(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
+        child: Column(
           children: [
-            CircleAvatar(
-              backgroundColor: selected ? AppTheme.primaryGreen : AppTheme.lightGreen,
-              child: Icon(icon, color: selected ? Colors.white : AppTheme.primaryGreen),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(label, style: const TextStyle(fontWeight: FontWeight.w700)),
+            Icon(icon, color: selected ? AppTheme.primaryGreen : AppTheme.textGray),
+            const SizedBox(height: 6),
+            Text(
+              label,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontWeight: FontWeight.w700,
+                fontSize: 12,
+                color: selected ? AppTheme.primaryGreen : AppTheme.textDark,
+              ),
             ),
           ],
         ),
@@ -237,6 +255,7 @@ class _RestaurantCard extends StatelessWidget {
   final bool queueRelay;
   final bool preorderRelay;
   final bool sample;
+  final bool confirmationRequired;
 
   const _RestaurantCard({
     required this.id,
@@ -246,6 +265,7 @@ class _RestaurantCard extends StatelessWidget {
     required this.queueRelay,
     required this.preorderRelay,
     required this.sample,
+    required this.confirmationRequired,
   });
 
   @override
@@ -289,6 +309,8 @@ class _RestaurantCard extends StatelessWidget {
                     if (sample) 'Sample venue',
                     if (queueRelay) 'Queue Relay',
                     if (preorderRelay) 'Pre-order Relay',
+                    if (confirmationRequired) 'Needs confirmation',
+                    'From ${money(kServiceFee)}',
                   ].join(' · '),
                   style: const TextStyle(color: AppTheme.textGray, fontSize: 12),
                 ),

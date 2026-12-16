@@ -67,7 +67,7 @@ class DinerProfilePage extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(email, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
-                        const Text('Diner account', style: TextStyle(color: AppTheme.textGray)),
+                        const Text('Diner · Queue Relay and Pre-order Relay', style: TextStyle(color: AppTheme.textGray)),
                       ],
                     ),
                   ),

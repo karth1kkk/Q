@@ -25,7 +25,7 @@ class _DinerActivityPageState extends State<DinerActivityPage> {
     final uid = Supabase.instance.client.auth.currentUser!.id;
     final rows = await Supabase.instance.client
         .from('bookings')
-        .select('id, status, refund_status, created_at, restaurants(name, address)')
+        .select('id, status, refund_status, service_type, created_at, restaurants(name, address)')
         .eq('diner_id', uid)
         .order('created_at', ascending: false);
     final notices = await Supabase.instance.client
@@ -60,14 +60,32 @@ class _DinerActivityPageState extends State<DinerActivityPage> {
       backgroundColor: AppTheme.bgGray,
       appBar: AppBar(title: const Text('Activity')),
       body: PhoneShell(
-        child: FutureBuilder<_ActivityData>(
+        child: RefreshIndicator(
+          color: AppTheme.primaryGreen,
+          onRefresh: () async {
+            setState(() => _future = _load());
+            await _future;
+          },
+          child: FutureBuilder<_ActivityData>(
           future: _future,
           builder: (context, snapshot) {
+            if (snapshot.hasError) {
+              return ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Text('Could not load activity: ${snapshot.error}'),
+                  ),
+                ],
+              );
+            }
             if (!snapshot.hasData) {
               return const Center(child: CircularProgressIndicator());
             }
             final data = snapshot.data!;
             return ListView(
+              physics: const AlwaysScrollableScrollPhysics(),
               padding: const EdgeInsets.all(16),
               children: [
                 if (data.notifications.isNotEmpty) ...[
@@ -103,7 +121,7 @@ class _DinerActivityPageState extends State<DinerActivityPage> {
                 const Text('Relays', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
                 const SizedBox(height: 12),
                 if (data.bookings.isEmpty)
-                  const SurfaceCard(child: Text('No relays yet. Book a table to get started.')),
+                  const SurfaceCard(child: Text('No relays yet. Choose a restaurant to get started.')),
                 ...data.bookings.map((booking) {
                   final restaurant = booking['restaurants'] as Map<String, dynamic>?;
                   final refund = booking['refund_status'] as String?;
@@ -134,6 +152,7 @@ class _DinerActivityPageState extends State<DinerActivityPage> {
                                 const SizedBox(height: 4),
                                 Text(
                                   [
+                                    serviceLabel(booking['service_type'] as String?),
                                     prettyStatus(booking['status'] as String? ?? ''),
                                     if (refund != null && refund != 'none') prettyStatus(refund),
                                   ].join(' · '),
@@ -151,6 +170,7 @@ class _DinerActivityPageState extends State<DinerActivityPage> {
               ],
             );
           },
+        ),
         ),
       ),
     );

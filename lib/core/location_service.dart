@@ -41,6 +41,14 @@ class LocationService {
     }
   }
 
+  static Future<Position?> lastKnown() async {
+    try {
+      return await Geolocator.getLastKnownPosition();
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// One-shot fetch for the accept flow
   static Future<Position> getCurrent() async {
     final serviceEnabled = await Geolocator.isLocationServiceEnabled();

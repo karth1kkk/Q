@@ -74,7 +74,7 @@ class _BookingPageState extends State<BookingPage> {
     try {
       final booking = await Supabase.instance.client
           .from('bookings')
-          .select('*, restaurants(name, address)')
+          .select('*, restaurants(name, address, handoff_procedure, confirmation_required, avg_queue_minutes)')
           .eq('id', widget.bookingId)
           .single();
       final jobs = await Supabase.instance.client
@@ -296,30 +296,69 @@ class _BookingPageState extends State<BookingPage> {
     await _confirmHandoff(token);
   }
 
-  int _stepIndex(String bookingStatus, String? jobStatus) {
-    if (bookingStatus == 'completed' || jobStatus == 'completed') return 5;
-    if (jobStatus == 'ordered' ||
-        jobStatus == 'ready_for_handoff' ||
-        bookingStatus == 'ready_for_handoff' ||
-        bookingStatus == 'runner_seated' ||
-        bookingStatus == 'handoff_pending') {
-      return 4;
-    }
-    if (jobStatus == 'seated' ||
-        jobStatus == 'restaurant_acknowledged' ||
-        jobStatus == 'checked_in' ||
-        bookingStatus == 'runner_checked_in' ||
-        bookingStatus == 'restaurant_acknowledged') {
-      return 3;
-    }
-    if (jobStatus == 'accepted' || bookingStatus == 'runner_assigned') return 2;
-    if (bookingStatus == 'matching' || bookingStatus == 'paid' || bookingStatus == 'awaiting_restaurant') {
-      return 1;
-    }
-    return 0;
+  bool _needsConfirmation(Map<String, dynamic> booking) {
+    final restaurant = booking['restaurants'] as Map<String, dynamic>?;
+    return restaurant?['confirmation_required'] == true ||
+        booking['status'] == 'awaiting_restaurant' ||
+        booking['restaurant_confirmed_at'] != null;
   }
 
-  String _headline(int step, String serviceType, String bookingStatus) {
+  List<_RelayStep> _steps(Map<String, dynamic> booking, String? jobStatus) {
+    final status = booking['status'] as String? ?? '';
+    final serviceType = booking['service_type'] as String? ?? 'queue_relay';
+    final confirm = _needsConfirmation(booking);
+    final closed = {'cancelled', 'cannot_fulfil', 'no_show', 'disputed', 'expired'}.contains(status);
+
+    int current;
+    if (status == 'completed' || jobStatus == 'completed') {
+      current = confirm ? 6 : 5;
+    } else if (jobStatus == 'ordered' ||
+        jobStatus == 'ready_for_handoff' ||
+        status == 'ready_for_handoff' ||
+        status == 'handoff_pending') {
+      current = confirm ? 5 : 4;
+    } else if (jobStatus == 'seated' ||
+        jobStatus == 'restaurant_acknowledged' ||
+        jobStatus == 'checked_in' ||
+        status == 'runner_checked_in' ||
+        status == 'restaurant_acknowledged' ||
+        status == 'runner_seated') {
+      current = confirm ? 4 : 3;
+    } else if (jobStatus == 'accepted' || status == 'runner_assigned') {
+      current = confirm ? 3 : 2;
+    } else if (status == 'matching' || status == 'paid') {
+      current = confirm ? 2 : 1;
+    } else if (status == 'awaiting_restaurant') {
+      current = 1;
+    } else {
+      current = 0;
+    }
+
+    final steps = <_RelayStep>[
+      const _RelayStep('Payment', 'Pay the quoted service fee and any food total'),
+      if (confirm) const _RelayStep('Restaurant confirmation', 'Operations confirms the venue can take this request'),
+      const _RelayStep('Matching', 'A nearby runner accepts the request'),
+      const _RelayStep('On the way', 'The runner heads to the restaurant'),
+      _RelayStep(
+        serviceType == 'preorder_relay' ? 'Order coordination' : 'Queue coordination',
+        'Staff acknowledgement follows the restaurant procedure',
+      ),
+      const _RelayStep('Handoff', 'Meet at the restaurant and scan the runner QR'),
+      const _RelayStep('Complete', 'Relay finished'),
+    ];
+
+    return [
+      for (var i = 0; i < steps.length; i++)
+        steps[i].copyWith(
+          done: !closed && current > i,
+          current: !closed && current == i,
+        ),
+    ];
+  }
+
+  String _headline(Map<String, dynamic> booking, String? jobStatus) {
+    final bookingStatus = booking['status'] as String? ?? '';
+    final serviceType = booking['service_type'] as String? ?? 'queue_relay';
     if (bookingStatus == 'awaiting_restaurant') {
       return 'Waiting for the restaurant to confirm';
     }
@@ -328,22 +367,25 @@ class _BookingPageState extends State<BookingPage> {
     if (bookingStatus == 'no_show') return 'This booking was marked as a no-show';
     if (bookingStatus == 'disputed') return 'Operations is reviewing this booking';
     if (bookingStatus == 'expired') return 'This booking expired';
-    switch (step) {
-      case 0:
-        return 'Complete payment to start this relay';
-      case 1:
-        return 'Looking for a nearby runner';
-      case 2:
-        return 'Your runner is heading to the restaurant';
-      case 3:
-        return serviceType == 'preorder_relay'
-            ? 'The restaurant is preparing your order'
-            : 'The runner is coordinating with restaurant staff';
-      case 4:
-        return 'The restaurant is ready. Head over now';
-      default:
-        return 'Relay complete';
+    if (bookingStatus == 'completed' || jobStatus == 'completed') return 'Relay complete';
+    if (jobStatus == 'ordered' || jobStatus == 'ready_for_handoff' || bookingStatus == 'ready_for_handoff') {
+      return 'The restaurant is ready. Head over now';
     }
+    if (jobStatus == 'checked_in' ||
+        jobStatus == 'seated' ||
+        jobStatus == 'restaurant_acknowledged' ||
+        bookingStatus == 'runner_checked_in') {
+      return serviceType == 'preorder_relay'
+          ? 'The restaurant is preparing your order'
+          : 'The runner is coordinating with restaurant staff';
+    }
+    if (jobStatus == 'accepted' || bookingStatus == 'runner_assigned') {
+      return 'Your runner is heading to the restaurant';
+    }
+    if (bookingStatus == 'matching' || bookingStatus == 'paid') {
+      return 'Looking for a nearby runner';
+    }
+    return 'Complete payment to start this relay';
   }
 
   @override
@@ -363,8 +405,11 @@ class _BookingPageState extends State<BookingPage> {
     final total = ((booking['convenience_fee'] as num?) ?? 0) +
         ((booking['booking_fee'] as num?) ?? 0) +
         ((booking['food_deposit'] as num?) ?? 0);
-    final step = _stepIndex(status, jobStatus);
+    final steps = _steps(booking, jobStatus);
     final readyForHandoff = jobStatus == 'ordered' || jobStatus == 'ready_for_handoff';
+    final procedure = restaurant?['handoff_procedure'] as String? ??
+        'Arrive when notified and follow the restaurant handoff procedure.';
+    final paid = status != 'pending_payment';
 
     return Scaffold(
       backgroundColor: AppTheme.bgGray,
@@ -383,10 +428,21 @@ class _BookingPageState extends State<BookingPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  StatusPill(label: prettyStatus(jobStatus ?? status)),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      StatusPill(label: prettyStatus(jobStatus ?? status)),
+                      StatusPill(
+                        label: serviceLabel(serviceType),
+                        color: AppTheme.textDark,
+                        background: AppTheme.bgGray,
+                      ),
+                    ],
+                  ),
                   const SizedBox(height: 10),
                   Text(
-                    _headline(step, serviceType, status),
+                    _headline(booking, jobStatus),
                     style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
                   ),
                   const SizedBox(height: 6),
@@ -405,20 +461,35 @@ class _BookingPageState extends State<BookingPage> {
             SurfaceCard(
               child: Column(
                 children: [
-                  _TimelineStep(title: 'Payment', subtitle: 'Pay the quoted service fee and any food total', done: step > 0, current: step == 0),
-                  _TimelineStep(title: 'Matching', subtitle: 'A nearby runner accepts the request', done: step > 1, current: step == 1),
-                  _TimelineStep(title: 'On the way', subtitle: 'Runner heads to the restaurant', done: step > 2, current: step == 2),
-                  _TimelineStep(
-                    title: serviceType == 'preorder_relay' ? 'Order coordination' : 'Queue coordination',
-                    subtitle: 'Staff acknowledgement follows the restaurant procedure',
-                    done: step > 3,
-                    current: step == 3,
-                  ),
-                  _TimelineStep(title: 'Handoff', subtitle: 'Scan the runner QR at the restaurant', done: step > 4, current: step == 4),
-                  _TimelineStep(title: 'Complete', subtitle: 'Relay finished', done: step >= 5, current: step == 5, last: true),
+                  for (var i = 0; i < steps.length; i++)
+                    _TimelineStep(
+                      title: steps[i].title,
+                      subtitle: steps[i].subtitle,
+                      done: steps[i].done,
+                      current: steps[i].current,
+                      last: i == steps.length - 1,
+                    ),
                 ],
               ),
             ),
+            if (paid) ...[
+              const SizedBox(height: 12),
+              SurfaceCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('Arrival and handoff', style: TextStyle(fontWeight: FontWeight.w800)),
+                    const SizedBox(height: 8),
+                    Text(procedure, style: const TextStyle(color: AppTheme.textGray, height: 1.4)),
+                    const SizedBox(height: 8),
+                    const Text(
+                      'Stay reachable. Head to the restaurant when this page says it is ready. Scan the runner QR at handoff. Table Relay does not promise a table unless the venue procedure says so.',
+                      style: TextStyle(color: AppTheme.textGray, height: 1.4),
+                    ),
+                  ],
+                ),
+              ),
+            ],
             const SizedBox(height: 12),
             SurfaceCard(
               child: Column(
@@ -429,10 +500,18 @@ class _BookingPageState extends State<BookingPage> {
                   const Divider(height: 20),
                   Row(
                     children: [
-                      const Expanded(child: Text('Total', style: TextStyle(fontWeight: FontWeight.w800))),
-                      Text('RM${total.toStringAsFixed(2)}', style: const TextStyle(fontWeight: FontWeight.w800)),
+                      const Expanded(child: Text('Quoted total', style: TextStyle(fontWeight: FontWeight.w800))),
+                      Text(money(total), style: const TextStyle(fontWeight: FontWeight.w800)),
                     ],
                   ),
+                  if ((booking['refund_status'] as String?) != null &&
+                      booking['refund_status'] != 'none') ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      prettyStatus(booking['refund_status'] as String),
+                      style: const TextStyle(color: AppTheme.textGray),
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -513,12 +592,24 @@ class _BookingPageState extends State<BookingPage> {
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
                 child: ElevatedButton(
                   onPressed: _paying ? null : _pay,
-                  child: Text(_paying ? 'Starting payment…' : 'Pay RM${total.toStringAsFixed(2)}'),
+                  child: Text(_paying ? 'Starting payment…' : 'Pay ${money(total)}'),
                 ),
               ),
             )
           : null,
     );
+  }
+}
+
+class _RelayStep {
+  final String title;
+  final String subtitle;
+  final bool done;
+  final bool current;
+  const _RelayStep(this.title, this.subtitle, {this.done = false, this.current = false});
+
+  _RelayStep copyWith({bool? done, bool? current}) {
+    return _RelayStep(title, subtitle, done: done ?? this.done, current: current ?? this.current);
   }
 }
 
@@ -534,7 +625,7 @@ class _FeeRow extends StatelessWidget {
       child: Row(
         children: [
           Expanded(child: Text(label, style: const TextStyle(color: AppTheme.textGray))),
-          Text('RM${value.toStringAsFixed(2)}'),
+          Text(money(value)),
         ],
       ),
     );

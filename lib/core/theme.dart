@@ -1,9 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 
 class AppTheme {
-  static const Color primaryGreen = Color(0xFF00B14F);
-  static const Color darkGreen = Color(0xFF008C3E);
-  static const Color lightGreen = Color(0xFFE8F8EF);
+  // Independent of delivery-app green. Existing token names stay so screens keep compiling.
+  static const Color primaryGreen = Color(0xFF0F766E);
+  static const Color darkGreen = Color(0xFF115E59);
+  static const Color lightGreen = Color(0xFFE6F4F1);
   static const Color bgGray = Color(0xFFF5F5F5);
   static const Color textDark = Color(0xFF1C1C1C);
   static const Color textGray = Color(0xFF707070);

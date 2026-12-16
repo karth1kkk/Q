@@ -108,11 +108,51 @@ class StatusPill extends StatelessWidget {
   }
 }
 
+const double kConvenienceFee = 12;
+const double kBookingFee = 2;
+const double kServiceFee = kConvenienceFee + kBookingFee;
+
+String money(num value) => 'RM${value.toStringAsFixed(2)}';
+
 String prettyStatus(String raw) {
+  const labels = {
+    'pending_payment': 'Awaiting payment',
+    'paid': 'Paid',
+    'awaiting_restaurant': 'Waiting for restaurant',
+    'matching': 'Finding a runner',
+    'runner_assigned': 'Runner assigned',
+    'runner_checked_in': 'Runner checked in',
+    'runner_seated': 'Restaurant coordinating',
+    'restaurant_acknowledged': 'Restaurant acknowledged',
+    'ready_for_handoff': 'Ready for handoff',
+    'handoff_pending': 'Handoff in progress',
+    'completed': 'Completed',
+    'cancelled': 'Cancelled',
+    'cannot_fulfil': 'Cannot fulfil',
+    'no_show': 'No-show',
+    'disputed': 'Dispute open',
+    'expired': 'Expired',
+    'available': 'Available',
+    'accepted': 'Accepted',
+    'checked_in': 'Checked in',
+    'seated': 'Coordinating',
+    'ordered': 'Ready for handoff',
+    'pending': 'Refund pending',
+    'refunded': 'Refunded',
+    'failed': 'Refund failed',
+    'not_applicable': 'No refund needed',
+    'queue_relay': 'Queue Relay',
+    'preorder_relay': 'Pre-order Relay',
+  };
+  if (labels.containsKey(raw)) return labels[raw]!;
   return raw
       .replaceAll('_', ' ')
       .split(' ')
       .where((part) => part.isNotEmpty)
       .map((part) => '${part[0].toUpperCase()}${part.substring(1)}')
       .join(' ');
+}
+
+String serviceLabel(String? serviceType) {
+  return serviceType == 'preorder_relay' ? 'Pre-order Relay' : 'Queue Relay';
 }

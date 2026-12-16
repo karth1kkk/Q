@@ -72,15 +72,15 @@ class _RoleSelectPageState extends State<RoleSelectPage> {
               ),
               const SizedBox(height: 32),
               _RoleCard(
-                title: 'I want to book tables',
+                title: 'I want dining convenience',
                 subtitle: 'Use Queue Relay or Pre-order Relay',
                 icon: Icons.restaurant,
                 onTap: _saving ? null : () => _pickRole('diner'),
               ),
               const SizedBox(height: 12),
               _RoleCard(
-                title: 'I want to queue for pay',
-                subtitle: 'Earn by coordinating restaurant-approved jobs',
+                title: 'I want to work as a runner',
+                subtitle: 'Coordinate restaurant-approved jobs for the quoted payout',
                 icon: Icons.directions_run,
                 onTap: _saving ? null : () => _pickRole('runner'),
               ),

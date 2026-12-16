@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
@@ -285,6 +286,10 @@ class _RunnerActiveJobPageState extends State<RunnerActiveJobPage> {
     final payout = (_job!['quoted_payout'] as num?) ?? (_job!['payout_amount'] as num?) ?? 10;
     final procedure = restaurant?['handoff_procedure'] as String?;
     final ready = status == 'ordered' || status == 'ready_for_handoff';
+    final booking = _job!['bookings'] as Map<String, dynamic>?;
+    final serviceType = (_job!['service_type'] ?? booking?['service_type'] ?? 'queue_relay') as String;
+    final party = booking?['party_size'] ?? 2;
+    final seatingHold = restaurant?['seating_hold_allowed'] == true;
 
     return Scaffold(
       backgroundColor: AppTheme.bgGray,
@@ -298,20 +303,40 @@ class _RunnerActiveJobPageState extends State<RunnerActiveJobPage> {
       body: PhoneShell(
         child: Column(
           children: [
-            SizedBox(
-              height: 220,
-              child: GoogleMap(
-                initialCameraPosition: CameraPosition(target: LatLng(lat, lng), zoom: 16),
-                markers: {
-                  Marker(
-                    markerId: const MarkerId('restaurant'),
-                    position: LatLng(lat, lng),
-                    infoWindow: InfoWindow(title: name),
-                  ),
-                },
-                myLocationEnabled: true,
+            if (kIsWeb)
+              Container(
+                width: double.infinity,
+                color: AppTheme.lightGreen,
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('Restaurant location', style: TextStyle(fontWeight: FontWeight.w800)),
+                    const SizedBox(height: 4),
+                    Text(restaurant?['address'] as String? ?? name),
+                    const SizedBox(height: 4),
+                    Text(
+                      '${lat.toStringAsFixed(5)}, ${lng.toStringAsFixed(5)}',
+                      style: const TextStyle(color: AppTheme.textGray, fontSize: 12),
+                    ),
+                  ],
+                ),
+              )
+            else
+              SizedBox(
+                height: 220,
+                child: GoogleMap(
+                  initialCameraPosition: CameraPosition(target: LatLng(lat, lng), zoom: 16),
+                  markers: {
+                    Marker(
+                      markerId: const MarkerId('restaurant'),
+                      position: LatLng(lat, lng),
+                      infoWindow: InfoWindow(title: name),
+                    ),
+                  },
+                  myLocationEnabled: true,
+                ),
               ),
-            ),
             Expanded(
               child: ListView(
                 padding: const EdgeInsets.all(16),
@@ -326,7 +351,7 @@ class _RunnerActiveJobPageState extends State<RunnerActiveJobPage> {
                               child: Text(name, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
                             ),
                             Text(
-                              'RM${payout.toStringAsFixed(2)}',
+                              money(payout),
                               style: const TextStyle(
                                 color: AppTheme.primaryGreen,
                                 fontWeight: FontWeight.w800,
@@ -340,10 +365,22 @@ class _RunnerActiveJobPageState extends State<RunnerActiveJobPage> {
                           restaurant?['address'] as String? ?? '',
                           style: const TextStyle(color: AppTheme.textGray),
                         ),
+                        const SizedBox(height: 8),
+                        Text(
+                          '${serviceLabel(serviceType)} · Party of $party · Quoted payout',
+                          style: const TextStyle(fontSize: 13),
+                        ),
                         if (procedure != null && procedure.isNotEmpty) ...[
                           const SizedBox(height: 8),
                           Text(procedure, style: const TextStyle(color: AppTheme.textGray, height: 1.4)),
                         ],
+                        const SizedBox(height: 8),
+                        Text(
+                          seatingHold
+                              ? 'This venue allows a seating hold under its written procedure.'
+                              : 'Follow staff instructions. Do not hold a table unless the venue procedure allows it.',
+                          style: const TextStyle(color: AppTheme.textGray, height: 1.4, fontSize: 12),
+                        ),
                         const SizedBox(height: 12),
                         StatusPill(label: prettyStatus(status)),
                       ],
@@ -355,8 +392,19 @@ class _RunnerActiveJobPageState extends State<RunnerActiveJobPage> {
                       children: [
                         _JobStep(title: 'Head to restaurant', done: step > 0, current: step == 0),
                         _JobStep(title: 'Check in nearby', done: step > 1, current: step == 1),
-                        _JobStep(title: 'Record restaurant acknowledgement', done: step > 2, current: step == 2),
-                        _JobStep(title: 'Ready and show QR', done: step > 3, current: step == 3, last: true),
+                        _JobStep(
+                          title: serviceType == 'preorder_relay'
+                              ? 'Confirm the pre-order with staff'
+                              : 'Record restaurant acknowledgement',
+                          done: step > 2,
+                          current: step == 2,
+                        ),
+                        _JobStep(
+                          title: _hasPreorder ? 'Upload receipt and show QR' : 'Ready and show QR',
+                          done: step > 3,
+                          current: step == 3,
+                          last: true,
+                        ),
                       ],
                     ),
                   ),
@@ -405,7 +453,7 @@ class _RunnerActiveJobPageState extends State<RunnerActiveJobPage> {
                     SurfaceCard(
                       child: Column(
                         children: [
-                          const Text('Show this QR to the diner at handoff.'),
+                          const Text('Show this QR to the diner at the restaurant. The code expires after 45 minutes.'),
                           const SizedBox(height: 16),
                           QrImageView(
                             data: _handoffToken!,

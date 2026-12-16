@@ -1,3 +1,4 @@
+import 'package:geolocator/geolocator.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -16,6 +17,7 @@ class RunnerJobsPage extends StatefulWidget {
 class _RunnerJobsPageState extends State<RunnerJobsPage> {
   Future<_RunnerJobsData>? _jobsFuture;
   bool _accepting = false;
+  Position? _position;
 
   @override
   void initState() {
@@ -42,14 +44,14 @@ class _RunnerJobsPageState extends State<RunnerJobsPage> {
     final available = await client
         .from('jobs_client')
         .select(
-          'id, booking_id, status, payout_amount, quoted_payout, service_type, bookings(restaurant_id, party_size, service_type, restaurants(name, lat, lng, address, match_radius_m, avg_queue_minutes))',
+          'id, booking_id, status, payout_amount, quoted_payout, service_type, bookings(restaurant_id, party_size, service_type, restaurants(name, lat, lng, address, match_radius_m, avg_queue_minutes, handoff_procedure))',
         )
         .eq('status', 'available')
         .order('id');
     final active = await client
         .from('jobs_client')
         .select(
-          'id, booking_id, status, payout_amount, quoted_payout, service_type, accepted_at, bookings(restaurant_id, party_size, service_type, restaurants(name, lat, lng, address, match_radius_m, avg_queue_minutes))',
+          'id, booking_id, status, payout_amount, quoted_payout, service_type, accepted_at, bookings(restaurant_id, party_size, service_type, restaurants(name, lat, lng, address, match_radius_m, avg_queue_minutes, handoff_procedure))',
         )
         .eq('runner_id', uid)
         .neq('status', 'completed')
@@ -59,10 +61,39 @@ class _RunnerJobsPageState extends State<RunnerJobsPage> {
         .neq('status', 'expired')
         .order('accepted_at', ascending: false);
 
+    _position = await LocationService.lastKnown();
+    final availableJobs = List<Map<String, dynamic>>.from(available);
+    if (_position != null) {
+      availableJobs.removeWhere((job) {
+        final restaurant = (job['bookings'] as Map<String, dynamic>?)?['restaurants'] as Map<String, dynamic>?;
+        final lat = (restaurant?['lat'] as num?)?.toDouble();
+        final lng = (restaurant?['lng'] as num?)?.toDouble();
+        if (lat == null || lng == null) return false;
+        final radius = (restaurant?['match_radius_m'] as num?)?.toDouble() ?? 12000;
+        final distance = Geolocator.distanceBetween(_position!.latitude, _position!.longitude, lat, lng);
+        return distance > radius;
+      });
+    }
+
     return _RunnerJobsData(
-      available: List<Map<String, dynamic>>.from(available),
+      available: availableJobs,
       active: List<Map<String, dynamic>>.from(active),
     );
+  }
+
+  String? _distanceLabel(Map<String, dynamic> job) {
+    if (_position == null) return null;
+    final restaurant = (job['bookings'] as Map<String, dynamic>?)?['restaurants'] as Map<String, dynamic>?;
+    final lat = (restaurant?['lat'] as num?)?.toDouble();
+    final lng = (restaurant?['lng'] as num?)?.toDouble();
+    if (lat == null || lng == null) return null;
+    final meters = Geolocator.distanceBetween(_position!.latitude, _position!.longitude, lat, lng);
+    final km = meters / 1000;
+    final minutes = (km / 18 * 60).ceil().clamp(1, 90);
+    if (meters < 1000) {
+      return '${meters.round()} m · ~$minutes min travel';
+    }
+    return '${km.toStringAsFixed(1)} km · ~$minutes min travel';
   }
 
   Future<void> _acceptJob(Map<String, dynamic> job) async {
@@ -174,6 +205,7 @@ class _RunnerJobsPageState extends State<RunnerJobsPage> {
                         accepting: _accepting,
                         restaurantName: _restaurantName,
                         restaurantAddress: _restaurantAddress,
+                        distanceLabel: _distanceLabel,
                         onAccept: _acceptJob,
                       ),
                     ),
@@ -192,6 +224,7 @@ class _JobsBody extends StatelessWidget {
   final bool accepting;
   final String Function(Map<String, dynamic>) restaurantName;
   final String Function(Map<String, dynamic>) restaurantAddress;
+  final String? Function(Map<String, dynamic>) distanceLabel;
   final Future<void> Function(Map<String, dynamic>) onAccept;
 
   const _JobsBody({
@@ -199,6 +232,7 @@ class _JobsBody extends StatelessWidget {
     required this.accepting,
     required this.restaurantName,
     required this.restaurantAddress,
+    required this.distanceLabel,
     required this.onAccept,
   });
 
@@ -261,6 +295,8 @@ class _JobsBody extends StatelessWidget {
               final service = (job['service_type'] ?? booking?['service_type'] ?? 'queue_relay') as String;
               final restaurant = booking?['restaurants'] as Map<String, dynamic>?;
               final queue = (restaurant?['avg_queue_minutes'] as num?)?.toInt();
+              final procedure = restaurant?['handoff_procedure'] as String?;
+              final distance = distanceLabel(job);
               return Padding(
                 padding: const EdgeInsets.only(bottom: 12),
                 child: SurfaceCard(
@@ -276,7 +312,7 @@ class _JobsBody extends StatelessWidget {
                             ),
                           ),
                           Text(
-                            'RM${payout.toStringAsFixed(2)}',
+                            money(payout),
                             style: const TextStyle(
                               color: AppTheme.primaryGreen,
                               fontSize: 20,
@@ -285,18 +321,24 @@ class _JobsBody extends StatelessWidget {
                           ),
                         ],
                       ),
+                      const SizedBox(height: 4),
+                      const Text('Quoted payout', style: TextStyle(color: AppTheme.textGray, fontSize: 12)),
                       const SizedBox(height: 6),
                       Text(restaurantAddress(job), style: const TextStyle(color: AppTheme.textGray)),
                       const SizedBox(height: 8),
                       Text(
                         [
-                          service == 'preorder_relay' ? 'Pre-order Relay' : 'Queue Relay',
+                          serviceLabel(service),
                           'Party of $party',
                           if (queue != null) '~$queue min typical wait',
-                          'Guaranteed payout',
+                          ?distance,
                         ].join(' · '),
                         style: const TextStyle(fontSize: 13),
                       ),
+                      if (procedure != null && procedure.isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        Text(procedure, style: const TextStyle(color: AppTheme.textGray, fontSize: 12, height: 1.35)),
+                      ],
                       const SizedBox(height: 12),
                       ElevatedButton(
                         onPressed: accepting || data.active.isNotEmpty ? null : () => onAccept(job),

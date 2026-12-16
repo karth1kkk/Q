@@ -1,35 +1,31 @@
-// lib/app_router.dart
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'core/role_cache.dart';
+import 'core/session.dart';
 import 'features/auth/login_page.dart';
 import 'features/auth/role_select_page.dart';
+import 'features/diner/booking_page.dart';
 import 'features/diner/browse_page.dart';
 import 'features/diner/diner_shell.dart';
+import 'features/diner/restaurant_page.dart';
 import 'features/runner/jobs_page.dart';
+import 'features/runner/runner_active_job_page.dart';
 import 'features/runner/runner_shell.dart';
+import 'features/shared/rating_page.dart';
 
 final _rootNavigatorKey = GlobalKey<NavigatorState>();
-
-class AuthChangeNotifier extends ChangeNotifier {
-  AuthChangeNotifier() {
-    Supabase.instance.client.auth.onAuthStateChange.listen((data) {
-      if (data.event == AuthChangeEvent.signedOut) {
-        RoleCache.clear();
-      }
-      notifyListeners();
-    });
-  }
-}
-final _authNotifier = AuthChangeNotifier();
 
 final appRouter = GoRouter(
   navigatorKey: _rootNavigatorKey,
   initialLocation: '/login',
-  refreshListenable: _authNotifier,
+  refreshListenable: sessionController,
   redirect: (context, state) {
+    if (!sessionController.ready) {
+      return null;
+    }
+
     final session = Supabase.instance.client.auth.currentSession;
     final path = state.matchedLocation;
     final role = RoleCache.role;
@@ -42,8 +38,12 @@ final appRouter = GoRouter(
       return path == '/role-select' ? null : '/role-select';
     }
 
-    if (role == 'diner' && path.startsWith('/runner')) return '/diner/browse';
-    if (role == 'runner' && path.startsWith('/diner')) return '/runner/jobs';
+    if (role == 'diner' && path.startsWith('/runner')) {
+      return '/diner/browse';
+    }
+    if (role == 'runner' && path.startsWith('/diner')) {
+      return '/runner/jobs';
+    }
 
     if (path == '/login' || path == '/role-select') {
       return role == 'runner' ? '/runner/jobs' : '/diner/browse';
@@ -52,24 +52,47 @@ final appRouter = GoRouter(
     return null;
   },
   routes: [
-    GoRoute(path: '/login', builder: (_, __) => const LoginPage()),
-    GoRoute(path: '/role-select', builder: (_, __) => const RoleSelectPage()),
-    
-    // 🍽️ DINER INTERFACE (Using ShellRoute to wrap pages)
+    GoRoute(path: '/login', builder: (_, _) => const LoginPage()),
+    GoRoute(path: '/role-select', builder: (_, _) => const RoleSelectPage()),
     ShellRoute(
       builder: (context, state, child) => DinerShell(child: child),
       routes: [
-        GoRoute(path: '/diner/browse', builder: (_, __) => const DinerBrowsePage()),
-        GoRoute(path: '/diner/profile', builder: (_, __) => const DinerProfilePage()),
+        GoRoute(path: '/diner/browse', builder: (_, _) => const DinerBrowsePage()),
+        GoRoute(path: '/diner/profile', builder: (_, _) => const DinerProfilePage()),
       ],
     ),
-
-    // 🏃 RUNNER INTERFACE (Using ShellRoute to wrap pages)
+    GoRoute(
+      path: '/diner/restaurant/:id',
+      parentNavigatorKey: _rootNavigatorKey,
+      builder: (context, state) => RestaurantPage(
+        restaurantId: state.pathParameters['id']!,
+      ),
+    ),
+    GoRoute(
+      path: '/diner/booking/:id',
+      parentNavigatorKey: _rootNavigatorKey,
+      builder: (context, state) => BookingPage(
+        bookingId: state.pathParameters['id']!,
+      ),
+    ),
+    GoRoute(
+      path: '/rate/:jobId',
+      parentNavigatorKey: _rootNavigatorKey,
+      builder: (context, state) => RatingPage(
+        jobId: state.pathParameters['jobId']!,
+      ),
+    ),
     ShellRoute(
       builder: (context, state, child) => RunnerShell(child: child),
       routes: [
-        GoRoute(path: '/runner/jobs', builder: (_, __) => const RunnerJobsPage()),
-        GoRoute(path: '/runner/profile', builder: (_, __) => const RunnerProfilePage()),
+        GoRoute(path: '/runner/jobs', builder: (_, _) => const RunnerJobsPage()),
+        GoRoute(path: '/runner/profile', builder: (_, _) => const RunnerProfilePage()),
+        GoRoute(
+          path: '/runner/active/:jobId',
+          builder: (context, state) => RunnerActiveJobPage(
+            jobId: state.pathParameters['jobId']!,
+          ),
+        ),
       ],
     ),
   ],

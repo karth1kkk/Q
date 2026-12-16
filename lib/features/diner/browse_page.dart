@@ -1,5 +1,6 @@
 // lib/features/diner/browse_page.dart
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../core/theme.dart';
 
@@ -96,7 +97,7 @@ class _DinerBrowsePageState extends State<DinerBrowsePage> {
                             borderRadius: BorderRadius.circular(24),
                             boxShadow: [
                               BoxShadow(
-                                color: Colors.black.withOpacity(0.05),
+                                color: Colors.black.withValues(alpha: 0.05),
                                 blurRadius: 10,
                                 offset: const Offset(0, 4),
                               )
@@ -236,6 +237,7 @@ class _DinerBrowsePageState extends State<DinerBrowsePage> {
                                   padding: const EdgeInsets.only(bottom: 16),
                                   child: _buildRestaurantCard(
                                     context: context,
+                                    id: r['id'] as String,
                                     name: r['name'] as String? ?? 'Unknown',
                                     address: r['address'] as String? ?? 'Address not listed',
                                     queueMinutes: queueMinutes,
@@ -287,6 +289,7 @@ class _DinerBrowsePageState extends State<DinerBrowsePage> {
   // Widget helper for Restaurant Cards
   Widget _buildRestaurantCard({
     required BuildContext context,
+    required String id,
     required String name,
     required String address,
     required int queueMinutes,
@@ -297,7 +300,7 @@ class _DinerBrowsePageState extends State<DinerBrowsePage> {
         borderRadius: BorderRadius.circular(20),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.04),
+            color: Colors.black.withValues(alpha: 0.04),
             blurRadius: 10,
             offset: const Offset(0, 4),
           )
@@ -307,12 +310,7 @@ class _DinerBrowsePageState extends State<DinerBrowsePage> {
         color: Colors.transparent,
         child: InkWell(
           borderRadius: BorderRadius.circular(20),
-          onTap: () {
-            // Navigate to detail page here later
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(content: Text('Selected $name')),
-            );
-          },
+          onTap: () => context.push('/diner/restaurant/$id'),
           child: Padding(
             padding: const EdgeInsets.all(16),
             child: Row(

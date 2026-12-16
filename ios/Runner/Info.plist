@@ -68,5 +68,11 @@
 	</array>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Table Relay needs your location to verify you are near restaurants.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Table Relay needs the camera to scan handoff QR codes and capture receipt photos.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Table Relay needs photo access so runners can upload receipt photos.</string>
+	<key>GoogleMapsApiKey</key>
+	<string>$(GOOGLE_MAPS_API_KEY)</string>
 </dict>
 </plist>

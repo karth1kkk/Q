@@ -1,9 +1,11 @@
 // lib/features/auth/login_page.dart
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../core/role_cache.dart';
+import '../../core/session.dart';
+import '../../core/theme.dart';
 
 class LoginPage extends StatefulWidget {
   const LoginPage({super.key});
@@ -13,7 +15,7 @@ class LoginPage extends StatefulWidget {
 }
 
 class _LoginPageState extends State<LoginPage> {
-  final _phoneController = TextEditingController();
+  final _emailController = TextEditingController();
   final _otpController = TextEditingController();
 
   String _selectedRole = 'diner'; // 'diner' or 'runner'
@@ -23,9 +25,9 @@ class _LoginPageState extends State<LoginPage> {
 
   // ─── SEND OTP ────────────────────────────────────────────
   Future<void> _sendOtp() async {
-    final phone = _phoneController.text.trim();
-    if (phone.isEmpty || !phone.startsWith('+')) {
-      setState(() => _error = 'Enter phone with country code (e.g. +60123456789)');
+    final email = _emailController.text.trim();
+    if (email.isEmpty || !email.contains('@')) {
+      setState(() => _error = 'Please enter a valid email address');
       return;
     }
 
@@ -35,7 +37,10 @@ class _LoginPageState extends State<LoginPage> {
     });
 
     try {
-      await Supabase.instance.client.auth.signInWithOtp(phone: phone);
+      await Supabase.instance.client.auth.signInWithOtp(
+        email: email,
+        shouldCreateUser: true, // Allow new users to sign up
+      );
       setState(() => _codeSent = true);
     } on AuthException catch (e) {
       setState(() => _error = e.message);
@@ -55,9 +60,9 @@ class _LoginPageState extends State<LoginPage> {
 
     try {
       final response = await Supabase.instance.client.auth.verifyOTP(
-        phone: _phoneController.text.trim(),
+        email: _emailController.text.trim(),
         token: _otpController.text.trim(),
-        type: OtpType.sms,
+        type: OtpType.email,
       );
 
       if (response.session == null) {
@@ -67,7 +72,7 @@ class _LoginPageState extends State<LoginPage> {
 
       final userId = response.session!.user.id;
 
-      // Check if this user already exists and has a role
+      // 1. Check if user exists
       final existing = await Supabase.instance.client
           .from('users')
           .select('role')
@@ -77,18 +82,19 @@ class _LoginPageState extends State<LoginPage> {
       final existingRole = existing?['role'] as String?;
 
       if (existingRole != null) {
-        // Returning user — use their saved role (ignore selection)
+        // RETURNING USER
         RoleCache.set(existingRole);
-
+        await sessionController.hydrateRole();
         if (!mounted) return;
         context.go(existingRole == 'runner' ? '/runner/jobs' : '/diner/browse');
         return;
       }
 
-      // New user — save the role they picked on this screen
+      // NEW USER
+      // 2. Insert role into DB
       await Supabase.instance.client.from('users').upsert({
         'id': userId,
-        'phone': response.session!.user.phone,
+        'email': response.session!.user.email,
         'role': _selectedRole,
       });
 
@@ -98,10 +104,14 @@ class _LoginPageState extends State<LoginPage> {
             .upsert({'user_id': userId});
       }
 
+      // 3. Set cache AFTER DB insert is successful
       RoleCache.set(_selectedRole);
+      await sessionController.hydrateRole();
 
       if (!mounted) return;
+      // 4. Navigate
       context.go(_selectedRole == 'runner' ? '/runner/jobs' : '/diner/browse');
+
     } on AuthException catch (e) {
       setState(() => _error = e.message);
     } catch (e) {
@@ -113,7 +123,7 @@ class _LoginPageState extends State<LoginPage> {
 
   @override
   void dispose() {
-    _phoneController.dispose();
+    _emailController.dispose();
     _otpController.dispose();
     super.dispose();
   }
@@ -121,44 +131,43 @@ class _LoginPageState extends State<LoginPage> {
   // ─── BUILD ───────────────────────────────────────────────
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-
     return Scaffold(
+      backgroundColor: Colors.white,
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
             padding: const EdgeInsets.all(24),
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 420),
+              constraints: const BoxConstraints(maxWidth: 400),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  // ─── LOGO / HEADER ──────────────────────
+                  // Logo / Header
                   const Icon(Icons.restaurant_menu,
-                      size: 64, color: Colors.deepOrange),
+                      size: 64, color: AppTheme.primaryGreen),
                   const SizedBox(height: 16),
                   Text(
-                    'Q',
-                    style: theme.textTheme.headlineMedium
-                        ?.copyWith(fontWeight: FontWeight.bold),
+                    'Table Relay',
+                    style: Theme.of(context).textTheme.headlineMedium?.copyWith(
+                          fontWeight: FontWeight.bold,
+                          color: AppTheme.textDark,
+                        ),
                     textAlign: TextAlign.center,
                   ),
                   const SizedBox(height: 8),
                   Text(
                     _codeSent
-                        ? 'Enter the code sent to ${_phoneController.text}'
+                        ? 'Enter the code sent to\n${_emailController.text}'
                         : 'Skip the queue. Or get paid to wait in one.',
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
+                    style: const TextStyle(color: AppTheme.textGray),
                     textAlign: TextAlign.center,
                   ),
                   const SizedBox(height: 32),
 
                   if (!_codeSent) ...[
-                    // ─── ROLE SELECTOR ────────────────────
-                    Text('I am a…',
-                        style: theme.textTheme.labelLarge),
+                    // Role Selector
+                    const Text('I am a…',
+                        style: TextStyle(fontWeight: FontWeight.bold)),
                     const SizedBox(height: 8),
                     Row(
                       children: [
@@ -169,8 +178,7 @@ class _LoginPageState extends State<LoginPage> {
                             selected: _selectedRole == 'diner',
                             onTap: _loading
                                 ? null
-                                : () => setState(
-                                    () => _selectedRole = 'diner'),
+                                : () => setState(() => _selectedRole = 'diner'),
                           ),
                         ),
                         const SizedBox(width: 12),
@@ -181,31 +189,38 @@ class _LoginPageState extends State<LoginPage> {
                             selected: _selectedRole == 'runner',
                             onTap: _loading
                                 ? null
-                                : () => setState(
-                                    () => _selectedRole = 'runner'),
+                                : () => setState(() => _selectedRole = 'runner'),
                           ),
                         ),
                       ],
                     ),
                     const SizedBox(height: 24),
 
-                    // ─── PHONE INPUT ──────────────────────
+                    // Email Input
                     TextField(
-                      controller: _phoneController,
-                      keyboardType: TextInputType.phone,
+                      controller: _emailController,
+                      keyboardType: TextInputType.emailAddress,
                       enabled: !_loading,
-                      decoration: const InputDecoration(
-                        labelText: 'Phone number',
-                        hintText: '+60123456789',
-                        prefixIcon: Icon(Icons.phone),
-                        border: OutlineInputBorder(),
+                      decoration: InputDecoration(
+                        labelText: 'Email address',
+                        hintText: 'you@example.com',
+                        prefixIcon: const Icon(Icons.email_outlined),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                        filled: true,
+                        fillColor: AppTheme.bgGray,
                       ),
                     ),
                     const SizedBox(height: 16),
-                    FilledButton(
+                    ElevatedButton(
                       onPressed: _loading ? null : _sendOtp,
-                      style: FilledButton.styleFrom(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppTheme.primaryGreen,
                         padding: const EdgeInsets.symmetric(vertical: 16),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(16),
+                        ),
                       ),
                       child: _loading
                           ? const SizedBox(
@@ -218,11 +233,12 @@ class _LoginPageState extends State<LoginPage> {
                               _selectedRole == 'runner'
                                   ? 'Continue as Runner'
                                   : 'Continue as Diner',
-                              style: const TextStyle(fontSize: 16),
+                              style: const TextStyle(
+                                  fontSize: 16, fontWeight: FontWeight.bold),
                             ),
                     ),
                   ] else ...[
-                    // ─── OTP INPUT ────────────────────────
+                    // OTP Input
                     TextField(
                       controller: _otpController,
                       keyboardType: TextInputType.number,
@@ -231,19 +247,27 @@ class _LoginPageState extends State<LoginPage> {
                       maxLength: 6,
                       textAlign: TextAlign.center,
                       style: const TextStyle(
-                          fontSize: 24, letterSpacing: 12),
-                      decoration: const InputDecoration(
+                          fontSize: 24, letterSpacing: 12, fontWeight: FontWeight.bold),
+                      decoration: InputDecoration(
                         labelText: '6-digit code',
                         hintText: '123456',
                         counterText: '',
-                        border: OutlineInputBorder(),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                        filled: true,
+                        fillColor: AppTheme.bgGray,
                       ),
                     ),
                     const SizedBox(height: 16),
-                    FilledButton(
+                    ElevatedButton(
                       onPressed: _loading ? null : _verifyOtp,
-                      style: FilledButton.styleFrom(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppTheme.primaryGreen,
                         padding: const EdgeInsets.symmetric(vertical: 16),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(16),
+                        ),
                       ),
                       child: _loading
                           ? const SizedBox(
@@ -253,7 +277,8 @@ class _LoginPageState extends State<LoginPage> {
                                   strokeWidth: 2, color: Colors.white),
                             )
                           : const Text('Verify & Continue',
-                              style: TextStyle(fontSize: 16)),
+                              style: TextStyle(
+                                  fontSize: 16, fontWeight: FontWeight.bold)),
                     ),
                     const SizedBox(height: 8),
                     TextButton.icon(
@@ -265,51 +290,26 @@ class _LoginPageState extends State<LoginPage> {
                                 _error = null;
                               }),
                       icon: const Icon(Icons.arrow_back, size: 18),
-                      label: const Text('Change number'),
+                      label: const Text('Change email'),
                     ),
                   ],
 
-                  // ─── ERROR ────────────────────────────────
+                  // Error Message
                   if (_error != null) ...[
                     const SizedBox(height: 16),
                     Container(
                       padding: const EdgeInsets.all(12),
                       decoration: BoxDecoration(
-                        color: theme.colorScheme.errorContainer,
-                        borderRadius: BorderRadius.circular(8),
+                        color: Colors.red.shade50,
+                        borderRadius: BorderRadius.circular(12),
                       ),
-                      child: Row(
-                        children: [
-                          Icon(Icons.error_outline,
-                              color: theme.colorScheme.onErrorContainer,
-                              size: 20),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              _error!,
-                              style: TextStyle(
-                                color: theme.colorScheme.onErrorContainer,
-                              ),
-                            ),
-                          ),
-                        ],
+                      child: Text(
+                        _error!,
+                        style: TextStyle(color: Colors.red.shade700),
+                        textAlign: TextAlign.center,
                       ),
                     ),
                   ],
-
-                  const SizedBox(height: 24),
-
-                  // ─── FOOTER ──────────────────────────────
-                  if (!_codeSent)
-                    Text(
-                      _selectedRole == 'runner'
-                          ? 'Earn money by holding tables for diners.'
-                          : 'Never wait in line at popular restaurants again.',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                      textAlign: TextAlign.center,
-                    ),
                 ],
               ),
             ),
@@ -336,22 +336,18 @@ class _RoleTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final color = selected
-        ? theme.colorScheme.primary
-        : theme.colorScheme.outlineVariant;
-
     return Material(
-      color: selected
-          ? theme.colorScheme.primaryContainer
-          : theme.colorScheme.surface,
+      color: selected ? AppTheme.lightGreen : Colors.white,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: BorderSide(color: color, width: selected ? 2 : 1),
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(
+          color: selected ? AppTheme.primaryGreen : Colors.grey.shade300,
+          width: selected ? 2 : 1,
+        ),
       ),
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(16),
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 12),
           child: Column(
@@ -359,19 +355,14 @@ class _RoleTile extends StatelessWidget {
               Icon(
                 icon,
                 size: 32,
-                color: selected
-                    ? theme.colorScheme.onPrimaryContainer
-                    : theme.colorScheme.onSurfaceVariant,
+                color: selected ? AppTheme.primaryGreen : AppTheme.textGray,
               ),
               const SizedBox(height: 8),
               Text(
                 label,
                 style: TextStyle(
-                  fontWeight:
-                      selected ? FontWeight.bold : FontWeight.normal,
-                  color: selected
-                      ? theme.colorScheme.onPrimaryContainer
-                      : theme.colorScheme.onSurface,
+                  fontWeight: selected ? FontWeight.bold : FontWeight.normal,
+                  color: selected ? AppTheme.primaryGreen : AppTheme.textDark,
                 ),
               ),
             ],

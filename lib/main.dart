@@ -1,14 +1,34 @@
-import 'package:flutter/material.dart';
-import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:flutter_dotenv/flutter_dotenv.dart';
+import 'package:flutter_stripe/flutter_stripe.dart';
 
 import 'app_router.dart';
-import 'supabase_config.dart';
-import 'core/theme.dart'; // 👈 Importing the new theme
+import 'core/session.dart';
+import 'core/theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await Supabase.initialize(url: supabaseUrl, anonKey: supabaseAnonKey);
+  await dotenv.load();
+
+  await Supabase.initialize(
+    url: dotenv.env['SUPABASE_URL']!,
+    publishableKey: dotenv.env['SUPABASE_ANON_KEY']!,
+  );
+
+  final stripeKey = dotenv.env['STRIPE_PUBLISHABLE_KEY'];
+  if (stripeKey != null && stripeKey.isNotEmpty) {
+    Stripe.publishableKey = stripeKey;
+    try {
+      await Stripe.instance.applySettings();
+    } catch (e) {
+      debugPrint('Stripe initialization failed (normal on Web): $e');
+    }
+  }
+
+  sessionController.start();
+  await sessionController.hydrateRole();
+
   runApp(const TableRelayApp());
 }
 
@@ -18,28 +38,18 @@ class TableRelayApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp.router(
-      title: 'Q',
+      title: 'Table Relay',
       debugShowCheckedModeBanner: false,
-      theme: AppTheme.lightTheme, // 👈 Applying the Tailwind-style theme
+      theme: AppTheme.lightTheme,
       routerConfig: appRouter,
-      localizationsDelegates: const [
-        GlobalMaterialLocalizations.delegate,
-        GlobalWidgetsLocalizations.delegate,
-        GlobalCupertinoLocalizations.delegate,
-      ],
+      localizationsDelegates: GlobalMaterialLocalizations.delegates,
       supportedLocales: const [
         Locale('en', 'US'),
       ],
       builder: (context, child) {
-        return Localizations(
-          locale: const Locale('en', 'US'),
-          delegates: const [
-            GlobalMaterialLocalizations.delegate,
-            GlobalWidgetsLocalizations.delegate,
-            GlobalCupertinoLocalizations.delegate,
-          ],
-          child: child!,
-        );
+        // Temporary bridge for plugins that still use in-framework Material.
+        // ignore: deprecated_member_use
+        return MaterialUiCompatibilityBridge(child: child!);
       },
     );
   }

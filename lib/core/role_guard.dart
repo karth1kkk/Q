@@ -1,5 +1,5 @@
 // lib/core/role_guard.dart
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'role_cache.dart';
 
 class RoleGuard extends StatelessWidget {

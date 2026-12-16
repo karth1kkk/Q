@@ -1,8 +1,9 @@
 // lib/features/auth/role_select_page.dart
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../core/role_cache.dart';
+import '../../core/session.dart';
 
 class RoleSelectPage extends StatefulWidget {
   const RoleSelectPage({super.key});
@@ -36,6 +37,7 @@ class _RoleSelectPageState extends State<RoleSelectPage> {
 
       // Update the in-memory role cache BEFORE navigating
       RoleCache.set(role);
+      await sessionController.hydrateRole();
 
       if (!mounted) return;
       context.go(role == 'runner' ? '/runner/jobs' : '/diner/browse');

@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -22,7 +22,7 @@ class DinerShell extends StatelessWidget {
           color: Colors.white,
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withOpacity(0.05),
+              color: Colors.black.withValues(alpha: 0.05),
               blurRadius: 10,
               offset: const Offset(0, -5),
             ),
@@ -65,8 +65,31 @@ class DinerShell extends StatelessWidget {
   }
 }
 
-class DinerProfilePage extends StatelessWidget {
+class DinerProfilePage extends StatefulWidget {
   const DinerProfilePage({super.key});
+
+  @override
+  State<DinerProfilePage> createState() => _DinerProfilePageState();
+}
+
+class _DinerProfilePageState extends State<DinerProfilePage> {
+  late Future<List<Map<String, dynamic>>> _bookingsFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    _bookingsFuture = _loadBookings();
+  }
+
+  Future<List<Map<String, dynamic>>> _loadBookings() async {
+    final uid = Supabase.instance.client.auth.currentUser!.id;
+    final rows = await Supabase.instance.client
+        .from('bookings')
+        .select('id, status, restaurants(name)')
+        .eq('diner_id', uid)
+        .order('created_at', ascending: false);
+    return List<Map<String, dynamic>>.from(rows);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -88,7 +111,7 @@ class DinerProfilePage extends StatelessWidget {
                 borderRadius: BorderRadius.circular(20),
                 boxShadow: [
                   BoxShadow(
-                    color: Colors.black.withOpacity(0.04),
+                    color: Colors.black.withValues(alpha: 0.04),
                     blurRadius: 10,
                     offset: const Offset(0, 4),
                   ),
@@ -113,8 +136,40 @@ class DinerProfilePage extends StatelessWidget {
                 ],
               ),
             ),
-            const SizedBox(height: 32),
-            
+            const SizedBox(height: 24),
+            const Align(
+              alignment: Alignment.centerLeft,
+              child: Text('My bookings', style: TextStyle(fontWeight: FontWeight.bold)),
+            ),
+            const SizedBox(height: 8),
+            Expanded(
+              child: FutureBuilder<List<Map<String, dynamic>>>(
+                future: _bookingsFuture,
+                builder: (context, snapshot) {
+                  if (!snapshot.hasData) {
+                    return const Center(child: CircularProgressIndicator());
+                  }
+                  final rows = snapshot.data!;
+                  if (rows.isEmpty) {
+                    return const Text('No bookings yet.');
+                  }
+                  return ListView.builder(
+                    itemCount: rows.length,
+                    itemBuilder: (context, i) {
+                      final booking = rows[i];
+                      final restaurant = booking['restaurants'] as Map<String, dynamic>?;
+                      return ListTile(
+                        title: Text(restaurant?['name'] as String? ?? 'Booking'),
+                        subtitle: Text(booking['status'] as String? ?? ''),
+                        onTap: () => context.push('/diner/booking/${booking['id']}'),
+                      );
+                    },
+                  );
+                },
+              ),
+            ),
+            const SizedBox(height: 16),
+
             // Sign Out Button
             SizedBox(
               width: double.infinity,

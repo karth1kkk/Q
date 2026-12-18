@@ -94,7 +94,7 @@ Deno.serve(async (req) => {
             price_data: {
               currency: "myr",
               unit_amount: amount,
-              product_data: { name: "Table Relay booking" },
+              product_data: { name: "Q:Table Relay booking" },
             },
           },
         ],

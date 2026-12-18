@@ -163,7 +163,7 @@ class _LoginPageState extends State<LoginPage> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Table Relay',
+                    'Q:Table Relay',
                     style: TextStyle(
                       color: Colors.white,
                       fontSize: 28,
@@ -260,7 +260,7 @@ class _LoginPageState extends State<LoginPage> {
                       ),
                       const SizedBox(height: 12),
                       const Text(
-                        'Google keeps you signed in the way Grab does. Use the same account next time and Table Relay opens straight away.',
+                        'Google keeps you signed in the way Grab does. Use the same account next time and Q:Table Relay opens straight away.',
                         style: TextStyle(color: AppTheme.textGray, fontSize: 13),
                         textAlign: TextAlign.center,
                       ),

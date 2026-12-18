@@ -29,8 +29,8 @@
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 	<key>NSLocationUsageDescription</key>
-	<string>Table Relay needs your location to verify you are near restaurants.</string>
+	<string>Q needs your location to verify you are near restaurants.</string>
 	<key>NSCameraUsageDescription</key>
-	<string>Table Relay needs the camera to scan handoff QR codes and capture receipt photos.</string>
+	<string>Q needs the camera to scan handoff QR codes and capture receipt photos.</string>
 </dict>
 </plist>

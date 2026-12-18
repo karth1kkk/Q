@@ -181,7 +181,7 @@ class _BookingPageState extends State<BookingPage> {
       await Stripe.instance.initPaymentSheet(
         paymentSheetParameters: SetupPaymentSheetParameters(
           paymentIntentClientSecret: secret,
-          merchantDisplayName: 'Table Relay',
+          merchantDisplayName: 'Q:Table Relay',
         ),
       );
       await Stripe.instance.presentPaymentSheet();
@@ -534,7 +534,7 @@ class _BookingPageState extends State<BookingPage> {
                     Text(procedure, style: const TextStyle(color: AppTheme.textGray, height: 1.4)),
                     const SizedBox(height: 8),
                     const Text(
-                      'Stay reachable. Head to the restaurant when this page says it is ready. Scan the runner QR at handoff. Table Relay does not promise a table unless the venue procedure says so.',
+                      'Stay reachable. Head to the restaurant when this page says it is ready. Scan the runner QR at handoff. Q:Table Relay does not promise a table unless the venue procedure says so.',
                       style: TextStyle(color: AppTheme.textGray, height: 1.4),
                     ),
                   ],

@@ -249,7 +249,7 @@ otp_expiry = 3600
 
 # 👇 THIS IS THE FIX FOR THE 6-DIGIT OTP CODE
 [auth.email.template.magic_link]
-subject = "Your Table Relay Login Code"
+subject = "Your Q Login Code"
 content_path = "./supabase/templates/magic_link.html"
 
 # Use a production-ready SMTP server

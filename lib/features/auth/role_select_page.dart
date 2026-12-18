@@ -67,7 +67,7 @@ class _RoleSelectPageState extends State<RoleSelectPage> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               const Text(
-                'How will you use Table Relay?',
+                'How will you use Q:Table Relay?',
                 style: TextStyle(fontSize: 28, fontWeight: FontWeight.w800),
               ),
               const SizedBox(height: 8),
